@@ -1,7 +1,7 @@
 /* © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 const S = {
   p: null,              // the project (saved on disk by the server)
@@ -692,6 +692,16 @@ function condividi() {
     '<div class="bottoni"><button class="b primario" onclick="chiudiFinestra()">Ho capito</button></div>');
 }
 
+function storia() {
+  finestra('<h2>La storia di Spillis</h2>' +
+    '<div class="storia"><figure><img src="spillo-pio.png" alt="Spillo Pio disegnato, l\'icona di Spillis"><figcaption>l\'icona</figcaption></figure>' +
+    '<figure><img src="spillo-pio-foto.jpg" alt="Spillo Pio nella foto"><figcaption>Spillo Pio</figcaption></figure></div>' +
+    '<p>Spillis ha la faccia di <b>Spillo Pio</b>, il gatto di Emmanuel, con i suoi occhi così come sono: uno tutto nero e uno verde.</p>' +
+    '<blockquote>«Così rimarrà sempre nella mia vita e nel mio cuore anche nel programma.»<br><small>Emmanuel, 19 dicembre 2026, il giorno in cui è nato Spillis</small></blockquote>' +
+    '<p>Per questo Spillo Pio fa il suo cameo: è nell\'icona, e ti tiene compagnia ogni volta che cominci un progetto nuovo.</p>' +
+    '<div class="bottoni"><button class="b primario" onclick="chiudiFinestra()">Chiudi</button></div>');
+}
+
 /* ---------------- theme ---------------- */
 function tema(t) {
   document.documentElement.dataset.tema = t;
@@ -711,6 +721,7 @@ const PASSI = [
   { el: 'b-play', v: '0.1.0', t: 'Ascolta', d: 'Play e pausa (anche con la barra spaziatrice). Tocca il righello per spostarti; trascina una ripresa per metterla a tempo.' },
   { el: 'b-annulla', v: '0.1.0', t: 'Annulla', d: 'Hai sbagliato? «Annulla» (o Ctrl+Z) torna indietro. Le riprese restano salvate sul PC.' },
   { el: 'b-esporta', v: '0.1.0', t: 'Esporta il video', d: 'Mette insieme video e voci e ti apre la cartella con il file pronto per Instagram e i social.' },
+  { el: 'b-storia', v: '0.2.0', t: 'Spillo Pio', d: 'Il gatto dell\'icona è Spillo Pio, il gatto di Emmanuel, con i suoi occhi. Tocca qui per la storia di Spillis.' },
 ];
 let passo = -1, soloNovita = null;
 async function statoTutorial() { try { return await api('GET', '/api/stato'); } catch (e) { return {}; } }
@@ -767,6 +778,7 @@ function collega() {
   $('b-progetti').onclick = progetti;
   $('b-condividi').onclick = condividi;
   $('b-tutorial').onclick = apriTutorial;
+  $('b-storia').onclick = storia;
   $('b-tema').onclick = () => { const t = document.documentElement.dataset.tema === 'giorno' ? 'notte' : 'giorno'; localStorage.setItem('spillis-tema', t); tema(t); };
   $('file').onchange = (e) => { videoDaFile(e.target.files[0]); e.target.value = ''; };
   $('b-link').onclick = videoDaLink;

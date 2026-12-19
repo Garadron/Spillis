@@ -2,6 +2,8 @@
 
 ## Prossimi passi (in ordine)
 
+Il piano aggiornato è in [docs/PIANO.md](docs/PIANO.md) (19 dicembre 2026): si parte dalla scelta del microfono.
+
 1. **Emmanuel prova la prima bozza** (19 dicembre 2026): un video dal PC o da YouTube, due o tre voci con le cuffie,
    l'esportazione. Quello che non è comodo si corregge subito.
 2. **Separare voce e musica da sole** (Demucs, sul PC, gratis): caricato il video, Spillis fa le tracce «Voci

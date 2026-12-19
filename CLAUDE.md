@@ -7,8 +7,13 @@ data, è in [docs/IDEA.md](docs/IDEA.md). Si parla e si scrive in italiano sempl
 
 - **tutti** e **programma** (le Regole Mondiali di questi due tipi valgono tutte: icona, tutorial, giorno e notte,
   Condividi, aggiornamenti, collaudo prima di pubblicare, il programma per gli altri nasce vergine).
-- **account**: non ancora. Le stanze (punto 7 dell'idea) all'inizio entrano con link, codice o password della stanza,
-  senza account. Se un giorno servono gli account, si fanno come dice la Regola Mondiale degli account.
+- **account** (dal 19 dicembre 2026, richiesta di Emmanuel): gli account sono come dice la Regola Mondiale degli account,
+  età minima 14 anni. **Eccezione scritta**: chi apre il link, il codice o la password di una stanza entra in quella
+  stanza solo con un nickname, senza account, e vede solo quella stanza. Il perché: alle live di Twitch chi guarda deve
+  poter partecipare in un attimo; la registrazione lo fermerebbe. Il piano completo è in [docs/PIANO.md](docs/PIANO.md).
+- La repository è **pubblica** (sì di Emmanuel, 19 dicembre 2026): mai segreti, percorsi del PC o dati personali nei file.
+- L'icona è **Spillo Pio**, il gatto di Emmanuel, con i suoi occhi diversi: vedi [docs/STORIA.md](docs/STORIA.md).
+  Si rifà con `spillis/fai_icona.py` e `spillis/collegamento.py`.
 
 ## Com'è fatto
 

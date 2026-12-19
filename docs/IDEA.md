@@ -20,6 +20,10 @@ la prova con data che l'idea è sua. Le sue parole (dettate a voce, appena ripul
 > cappella un brano con 3 voci che fanno il tricordo [...] una o 2 che fanno le percussioni e una che fa tipo il cantato,
 > tutto a cappella.»
 
+Più tardi, la stessa sera, Emmanuel ha deciso l'icona: il ritratto del suo gatto **Spillo Pio**, «proprio con gli
+occhi così», perché resti «sempre nella mia vita e nel mio cuore anche nel programma», e che stia nella storia del
+programma, «come Cameo». La storia intera è in [STORIA.md](STORIA.md).
+
 Per che cosa: sketch e doppiaggi divertenti, anche in live su Twitch e con gli amici; cover a cappella a più voci per i
 video dei social. Il nome **Spillis** l'ha scelto Emmanuel il 19 dicembre 2026.
 

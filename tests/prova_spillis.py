@@ -80,6 +80,23 @@ def main():
             check(p2.is_hidden('#tour'), 'neanche in un browser nuovo')
             ctx2.close()
 
+            check(pg.evaluate("document.querySelector('.cameo').naturalWidth > 0"), 'Spillo Pio fa il cameo nella schermata vuota')
+            pg.click('#b-storia')
+            pg.wait_for_selector('.storia img', timeout=3000)
+            pg.wait_for_timeout(400)
+            check(pg.evaluate("[...document.querySelectorAll('.storia img')].every(i => i.complete && i.naturalWidth > 0)"),
+                  'la storia di Spillis mostra il disegno e la foto')
+            pg.screenshot(path=os.path.join(SHOTS, 'storia.png'))
+            pg.click('.finestra .b.primario')
+            req = urllib.request.Request(URL + 'api/stato', data=b'{"tutorial_visto": "0.1.0"}', method='PUT')
+            urllib.request.urlopen(req, timeout=3)
+            pg.reload()
+            pg.wait_for_timeout(800)
+            check(pg.is_hidden('#tour') and pg.inner_text('#novita').strip() == '1 novità',
+                  'dopo l\'aggiornamento il tutorial non parte e il tasto segna «1 novità»')
+            pg.click('#b-tutorial')
+            check('di 1' in pg.inner_text('#tour-bolla'), 'dal tasto si vede solo il passo nuovo')
+            pg.click('#t-esci')
             pg.set_input_files('#file', video)
             pg.wait_for_function("document.getElementById('video').readyState >= 1", timeout=10000)
             check(pg.is_hidden('#vuoto'), 'il video si carica')
