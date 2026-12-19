@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<!-- © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. -->
+<html lang="it" data-tema="notte">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#15171b">
+<title>Spillis</title>
+<link rel="icon" href="icona.png">
+<link rel="stylesheet" href="style.css">
+<script>
+  // theme before paint: fixed choice, else follow the device
+  (function () {
+    var t = localStorage.getItem('spillis-tema');
+    if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'giorno' : 'notte';
+    document.documentElement.dataset.tema = t;
+  })();
+</script>
+</head>
+<body>
+<header class="barra">
+  <div class="marchio"><img src="icona.png" alt="" width="28" height="28"><span>Spillis</span></div>
+  <input id="nome" class="nome" aria-label="Nome del progetto" value="Progetto nuovo" spellcheck="false">
+  <span id="salvato" class="stato">salvato</span>
+  <div class="spazio"></div>
+  <button id="b-annulla" class="b" title="Annulla l'ultima modifica (Ctrl+Z)">↶ Annulla</button>
+  <button id="b-progetti" class="b">Progetti</button>
+  <button id="b-esporta" class="b primario">Esporta il video</button>
+  <button id="b-condividi" class="b">Condividi</button>
+  <button id="b-tutorial" class="b">Tutorial <span id="novita" class="chip" hidden></span></button>
+  <button id="b-tema" class="b tondo" title="Giorno o notte" aria-label="Giorno o notte"></button>
+</header>
+
+<main class="corpo">
+  <section class="schermo" id="schermo">
+    <video id="video" playsinline preload="auto"></video>
+    <div id="vuoto" class="vuoto">
+      <p class="titolo">Carica un video per cominciare</p>
+      <p>Oppure registra subito: senza video Spillis è un registratore a più tracce, per l'a cappella.</p>
+    </div>
+  </section>
+
+  <aside class="lato">
+    <div class="riquadro" id="r-video">
+      <h2>Il video</h2>
+      <label class="b largo" id="b-file">Scegli un video dal PC<input id="file" type="file" accept="video/*" hidden></label>
+      <div class="riga">
+        <input id="link" class="campo" placeholder="Incolla un link di YouTube" aria-label="Link di YouTube">
+        <button id="b-link" class="b">Scarica</button>
+      </div>
+      <label class="cursore">Audio del video <input id="vol-orig" type="range" min="0" max="1" step="0.05" value="1"><span id="vol-orig-v">100%</span></label>
+    </div>
+
+    <div class="riquadro" id="r-metronomo">
+      <h2>Metronomo</h2>
+      <div class="bpm">
+        <button id="bpm-meno" class="b tondo" aria-label="Più lento">−</button>
+        <div><input id="bpm" type="number" min="30" max="300" value="100" aria-label="Battiti al minuto"><small>battiti al minuto</small></div>
+        <button id="bpm-piu" class="b tondo" aria-label="Più veloce">+</button>
+      </div>
+      <div class="riga">
+        <button id="b-metro" class="b interruttore" aria-pressed="false">Metronomo spento</button>
+        <button id="b-tap" class="b" title="Batti a tempo 4 volte">Batti il tempo</button>
+      </div>
+      <label class="spunta"><input id="conteggio" type="checkbox" checked> Conto 4 battiti prima di registrare</label>
+    </div>
+
+    <div class="riquadro">
+      <h2>Registrazione</h2>
+      <label class="cursore">Ritardo del microfono <input id="ritardo" type="range" min="-150" max="300" step="5" value="0"><span id="ritardo-v">0 ms</span></label>
+      <p class="nota">Usa le cuffie: così il microfono non riprende il video. Se la voce arriva in ritardo, sposta il cursore o trascina la ripresa nella timeline.</p>
+    </div>
+  </aside>
+
+  <section class="trasporto" id="trasporto">
+    <button id="b-inizio" class="b tondo" title="Torna all'inizio (Home)" aria-label="Torna all'inizio">⏮</button>
+    <button id="b-play" class="b tondo grande" title="Play e pausa (barra spaziatrice)" aria-label="Play">▶</button>
+    <button id="b-stop" class="b tondo" title="Stop (Esc)" aria-label="Stop">■</button>
+    <button id="b-rec" class="b rec" title="Registra sulla traccia scelta (R)">● REC</button>
+    <span id="tempo" class="tempo">0:00.0</span>
+    <span id="dove" class="stato"></span>
+    <div class="spazio"></div>
+    <label class="cursore stretto">Zoom <input id="zoom" type="range" min="15" max="300" step="5" value="60"></label>
+  </section>
+
+  <section class="timeline" id="timeline">
+    <div class="teste" id="teste">
+      <div class="testa righello-testa"></div>
+      <div class="testa originale"><span>Video originale</span></div>
+      <div id="teste-tracce"></div>
+      <button id="b-traccia" class="b largo">+ Nuova traccia</button>
+    </div>
+    <div class="corsie" id="corsie">
+      <div class="contenuto" id="contenuto">
+        <canvas id="righello" class="righello" height="28"></canvas>
+        <div class="corsia originale"><canvas id="onda"></canvas></div>
+        <div id="corsie-tracce"></div>
+        <div id="testina" class="testina"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="velo" class="velo" hidden><div class="finestra" id="finestra"></div></div>
+<div id="avviso" class="avviso" hidden></div>
+<div id="tour" class="tour" hidden><div id="tour-luce" class="tour-luce"></div><div id="tour-bolla" class="tour-bolla" role="dialog"></div></div>
+
+<script src="app.js"></script>
+</body>
+</html>

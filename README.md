@@ -1,0 +1,17 @@
+# Spillis
+
+Doppiare e cantare sopra i video, a più tracce: un po' Cubase, un po' Premiere, ma semplice.
+
+- Il video in alto (dal PC o da un link di YouTube), sotto la timeline con le tracce.
+- **REC** registra la tua voce sopra il video, una traccia per ogni voce (anche a cappella).
+- Il metronomo con i battiti al minuto, il conto prima di registrare.
+- «Esporta il video»: il video con le vostre voci, pronto per i social.
+
+## Come si apre
+
+Doppio clic su **Spillis** (Desktop o menu Start). Serve Python 3.12 con `yt-dlp` e `ffmpeg`.
+Usa le cuffie quando registri.
+
+La prova automatica: `python -I tests\prova_spillis.py`.
+
+© 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi [LICENSE](LICENSE) e [LICENZA.md](LICENZA.md).
