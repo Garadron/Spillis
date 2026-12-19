@@ -52,6 +52,19 @@
       <label class="cursore">Audio del video <input id="vol-orig" type="range" min="0" max="1" step="0.05" value="1"><span id="vol-orig-v">100%</span></label>
     </div>
 
+    <div class="riquadro" id="r-mic">
+      <h2>Microfono e cuffie</h2>
+      <label class="scelta">Microfono <select id="mic-scelta" class="campo"></select></label>
+      <button id="b-mic-on" class="b largo" hidden>Accendi il microfono</button>
+      <div id="mic-livello" class="livello" role="meter" aria-label="Livello del microfono" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+      <p id="mic-stato" class="nota" aria-live="polite"></p>
+      <label class="scelta" id="uscita-riga">Cuffie <select id="uscita-scelta" class="campo"></select></label>
+      <button id="b-prova" class="b largo">Prova: registra 3 secondi e riascolta</button>
+      <div id="prova-esito" class="esito" hidden></div>
+      <label class="cursore">Ritardo del microfono <input id="ritardo" type="range" min="-150" max="300" step="5" value="0"><span id="ritardo-v">0 ms</span></label>
+      <p class="nota">Usa le cuffie: così il microfono non riprende il video. Se la voce arriva in ritardo, sposta il cursore o trascina la ripresa nella timeline.</p>
+    </div>
+
     <div class="riquadro" id="r-metronomo">
       <h2>Metronomo</h2>
       <div class="bpm">
@@ -64,12 +77,6 @@
         <button id="b-tap" class="b" title="Batti a tempo 4 volte">Batti il tempo</button>
       </div>
       <label class="spunta"><input id="conteggio" type="checkbox" checked> Conto 4 battiti prima di registrare</label>
-    </div>
-
-    <div class="riquadro">
-      <h2>Registrazione</h2>
-      <label class="cursore">Ritardo del microfono <input id="ritardo" type="range" min="-150" max="300" step="5" value="0"><span id="ritardo-v">0 ms</span></label>
-      <p class="nota">Usa le cuffie: così il microfono non riprende il video. Se la voce arriva in ritardo, sposta il cursore o trascina la ripresa nella timeline.</p>
     </div>
   </aside>
 

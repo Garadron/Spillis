@@ -4,13 +4,15 @@ Doppiare e cantare sopra i video, a più tracce: un po' Cubase, un po' Premiere,
 
 - Il video in alto (dal PC o da un link di YouTube), sotto la timeline con le tracce.
 - **REC** registra la tua voce sopra il video, una traccia per ogni voce (anche a cappella).
+- Il microfono e le cuffie si scelgono da un menu (la scelta resta), il livello si muove mentre parli, e la prova
+  «registra 3 secondi e riascolta» dice se ti sente bene.
 - Il metronomo con i battiti al minuto, il conto prima di registrare.
 - «Esporta il video»: il video con le vostre voci, pronto per i social.
 
 ## Come si apre
 
 Doppio clic su **Spillis** (Desktop o menu Start). Serve Python 3.12 con `yt-dlp` e `ffmpeg`.
-Usa le cuffie quando registri.
+Usa le cuffie quando registri. Gli aggiornamenti arrivano da soli: non serve chiudere niente.
 
 La prova automatica: `python -I tests\prova_spillis.py`.
 

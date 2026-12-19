@@ -20,10 +20,24 @@ se si vuole. Decidi tu qual è meglio.» e «visto che uno deve registrare col m
 - **L'eccezione alla regola** «il login è la prima pagina» vale solo per il link di una stanza, ed è scritta in
   `CLAUDE.md` con il perché.
 
+## La posta: dal dominio, non da un Gmail (19 dicembre 2026)
+
+Le parole di Emmanuel: «Per la mail. Non posso fare altre gmail. Quindi possiamo farla con i domini presi?». Sì, ed è
+anche meglio: le email di Spillis (il codice della password dimenticata, le risposte del Supporto) partono da un
+indirizzo del dominio, per esempio `spillis@garadron.it`, invece che dal Gmail «Posta di Spillis», che non serve più.
+- **Ricevere** (il Supporto): Cloudflare Email Routing, gratis. Le email che arrivano a `spillis@garadron.it` finiscono
+  nel Gmail che Emmanuel ha già.
+- **Mandare** (i codici di 6 cifre): Brevo, gratis fino a 300 email al giorno, senza carta di credito, un'azienda
+  europea. L'invio di Cloudflare a chiunque costerebbe (il piano Workers a pagamento), quindi solo con il sì di Emmanuel,
+  se un giorno 300 al giorno non bastano.
+- Si fa al punto 4, quando Spillis va online: allora Emmanuel apre l'account Brevo con la spiegazione completa, passo
+  per passo. Prima non serve niente. La regola per tutte le app è nelle Regole Mondiali (account).
+
 ## L'ordine dei lavori
 
-1. **Scegliere il microfono** (e le cuffie): un menu con le periferiche, come nei programmi veri, ricordato; il livello
-   del microfono che si muove mentre parli; la prova («registra 3 secondi e riascolta»). Tutorial aggiornato.
+1. ✅ **Scegliere il microfono** (e le cuffie): un menu con le periferiche, come nei programmi veri, ricordato; il livello
+   del microfono che si muove mentre parli; la prova («registra 3 secondi e riascolta»). Tutorial aggiornato. Fatto
+   nella v0.3.0.
 2. Voce e musica separate da sole (Demucs, sul PC, a bassa priorità, mai durante una live).
 3. Le battute scritte sotto il video (Whisper, come Pog Studio e Pog Forge), da scegliere e registrare una alla volta.
 4. **Spillis online** su `spillis.garadron.it` (Cloudflare, gratis: Workers, Durable Objects per le stanze, D1 per gli

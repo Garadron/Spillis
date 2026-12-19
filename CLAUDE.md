@@ -23,6 +23,12 @@ data, è in [docs/IDEA.md](docs/IDEA.md). Si parla e si scrive in italiano sempl
 - `spillis/static/`: la pagina (`index.html`, `style.css`, `app.js`). L'audio è Web Audio: le riprese si registrano
   con un AudioWorklet, si mettono in fila con il loro tempo, e una ripresa nuova copre quella sotto senza cancellarla
   (Annulla la riporta).
+- Microfono e cuffie: la scelta sta in `dati/spillis.json` (`microfono`, `uscita`: `{id, nome}`, oppure niente per
+  quello di Windows); se l'id cambia, si ritrova dal nome. Le cuffie passano da `AudioContext.setSinkId`.
+- Gli aggiornamenti: il server guarda i suoi `.py`; quando cambiano (e si compilano), ne parte uno nuovo che chiede al
+  vecchio `POST /api/lascia` e prende il suo posto quando non c'è niente da scrivere. La pagina confronta la `firma` di
+  `/api/ping` e si ricarica da sola se non si sta facendo niente, altrimenti mostra «Riavvia adesso».
+- Il server risponde solo alla pagina di Spillis (`Host` e `Origin` controllati).
 - `spillis/collegamento.py`: i collegamenti con l'icona (cartella, menu Start, Desktop), con l'AppUserModel.ID
   `Garadron.Spillis`.
 - `tests/prova_spillis.py`: la prova automatica (video e microfono finti). Deve passare prima di ogni versione: percorre

@@ -1,10 +1,11 @@
 /* © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 
 const S = {
   p: null,              // the project (saved on disk by the server)
+  stato: {},            // app state kept by the server (tutorial, chosen microphone and headphones)
   ctx: null,            // AudioContext
   buf: {},              // take file -> AudioBuffer
   peaks: {},            // take file -> Float32Array of peaks (100 per second)
@@ -12,7 +13,8 @@ const S = {
   pos: 0,               // playhead, seconds on the timeline
   playing: false, startCtx: 0, startPos: 0, sources: [], gains: {}, master: null, metroGain: null,
   rec: null,            // recording in progress
-  mic: null, worklet: null,
+  mic: null, micStream: null, micId: '', micNome: '', micVoluto: false, micFallito: null, analyser: null,
+  livello: 0, livelloMax: 0, picco: -1e9, inProva: false, provaBuf: null, uscitaId: null,
   sel: null,            // selected clip id
   undo: [], saveTimer: null, nextBeat: 0, metroTimer: null, taps: [],
 };
@@ -78,12 +80,22 @@ async function carica(id) {
 function salva(subito) {
   $('salvato').textContent = 'salvo…';
   clearTimeout(S.saveTimer);
-  const go = async () => {
+  const go = async (volta) => {
     try { await api('PUT', '/api/progetto?id=' + S.p.id, S.p); $('salvato').textContent = 'salvato'; }
-    catch (e) { $('salvato').textContent = 'non salvato'; avviso('Non sono riuscito a salvare: ' + esc(e.message), 'errore'); }
+    catch (e) {
+      // the server may be switching to a new version for a moment: try again before saying anything
+      if (volta < 6) { S.saveTimer = setTimeout(() => go(volta + 1), 1000); return; }
+      $('salvato').textContent = 'non salvato'; avviso('Non sono riuscito a salvare: ' + esc(e.message), 'errore');
+    }
   };
-  if (subito) return go();
-  S.saveTimer = setTimeout(go, 400);
+  if (subito) return go(0);
+  S.saveTimer = setTimeout(() => go(0), 400);
+}
+async function conRiprova(fare, volte) {
+  for (let i = 0; ; i++) {
+    try { return await fare(); }
+    catch (e) { if (i >= (volte || 6)) throw e; await new Promise((r) => setTimeout(r, 1000)); }
+  }
 }
 function ricorda() {
   S.undo.push(JSON.stringify(S.p));
@@ -209,6 +221,7 @@ function stop() {
 }
 async function playPausa() {
   if (S.rec) return fineRegistrazione();
+  if (S.inProva) return;
   if (S.playing) { ferma(); disegnaTestina(); } else { if (S.pos >= durata() - 0.05) S.pos = 0; await suona(); }
 }
 function vai(t) {
@@ -283,28 +296,278 @@ function batti() {
   avviso('Tempo: ' + S.p.bpm + ' battiti al minuto' + (S.taps.length < 4 ? ' (batti ancora)' : ''), '', 1500);
 }
 
-/* ---------------- recording ---------------- */
-const WORKLET = `class R extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage({t:currentTime,d:c.slice(0)});return true}}registerProcessor('spillis-rec',R);`;
-async function microfono() {
-  const ctx = await audio();
-  if (!S.mic) {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-    S.micStream = stream;
-    S.mic = ctx.createMediaStreamSource(stream);
-    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+/* ---------------- microphone and headphones ---------------- */
+// the raw voice: no echo cancelling, no noise gate, no automatic volume (they ruin singing)
+const VOCE = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+const PUO_USCITA = typeof AudioContext !== 'undefined' && 'setSinkId' in AudioContext.prototype;
+const TESTO_PROVA = 'Prova: registra 3 secondi e riascolta';
+async function salvaStato(campi) {
+  Object.assign(S.stato, campi);
+  try { await api('PUT', '/api/stato', campi); }
+  catch (e) { avviso('Non sono riuscito a ricordare la scelta: ' + esc(e.message), 'errore'); }
+}
+async function periferiche() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return { mic: [], out: [] };
+  const all = await navigator.mediaDevices.enumerateDevices();
+  // Windows lists each device again as «communications»: one entry is enough
+  const tieni = (kind) => all.filter((d) => d.kind === kind && d.deviceId !== 'communications');
+  return { mic: tieni('audioinput'), out: tieni('audiooutput') };
+}
+function pulito(label) { return String(label || '').replace(/^(Predefinito|Default)\s*-\s*/i, '').trim(); }
+// the remembered device: same id, or the same name if Windows gave it a new id
+function trova(list, ricordato) {
+  if (!ricordato || !ricordato.id) return null;
+  return list.find((d) => d.deviceId === ricordato.id) || list.find((d) => d.label && pulito(d.label) === ricordato.nome) || null;
+}
+function riempi(sel, list, ricordato, parola) {
+  const def = list.find((d) => d.deviceId === 'default');
+  const altri = list.filter((d) => d.deviceId && d.deviceId !== 'default');
+  const conosciuti = list.some((d) => d.label);
+  const nomeDef = def && pulito(def.label);
+  sel.innerHTML = '';
+  sel.add(new Option('Quello di Windows' + (nomeDef ? ' (' + nomeDef + ')' : ''), ''));
+  altri.forEach((d, i) => sel.add(new Option(pulito(d.label) || (parola + ' ' + (i + 1)), d.deviceId)));
+  const t = trova(altri, ricordato);
+  sel.value = t ? t.deviceId : '';
+  if (!t && ricordato && ricordato.id) {
+    // remembered but not here: it stays in the menu, so the choice is not lost
+    const o = new Option(ricordato.nome + (conosciuti ? ' (non collegato)' : ''), ricordato.id);
+    o.disabled = conosciuti;
+    sel.add(o);
+    if (!conosciuti) sel.value = ricordato.id;
   }
+  return t;
+}
+async function mostraPeriferiche() {
+  let liste;
+  try { liste = await periferiche(); } catch (e) { return; }
+  const { mic, out } = liste;
+  const ric = S.stato.microfono;
+  const m = riempi($('mic-scelta'), mic, ric, 'Microfono');
+  const id = m ? m.deviceId : '';
+  if (ric && ric.id && mic.some((d) => d.label)) {
+    if (!m && S.mancante !== ric.id) {
+      S.mancante = ric.id;
+      avviso('Non trovo «' + esc(ric.nome) + '»: per ora uso il microfono di Windows. Quando lo ricolleghi, Spillis lo riprende da solo.', '', 8000);
+    } else if (m && S.mancante === ric.id) {
+      S.mancante = null;
+      avviso('Ho ritrovato «' + esc(ric.nome) + '»: lo uso di nuovo.');
+    }
+  }
+  if (S.micVoluto && !S.rec && !S.inProva && !S.aprendo && !document.hidden &&
+      (!S.micStream || (S.micId !== id && S.micFallito !== id))) apriMicrofono().catch(erroreMicrofonoQuieto);
+  $('uscita-riga').hidden = !PUO_USCITA;
+  if (PUO_USCITA) {
+    const u = riempi($('uscita-scelta'), out, S.stato.uscita, 'Cuffie');
+    const uid = u ? u.deviceId : '';
+    if (S.uscitaId !== uid) usaUscita(uid);
+  }
+  bloccaPeriferiche(!!(S.rec || S.inProva));
+}
+async function apriMicrofono() {
+  if (S.aprendo) return S.aprendo;
+  S.aprendo = (async () => {
+    const ctx = creaAudio();
+    const { mic } = await periferiche().catch(() => ({ mic: [] }));
+    const voluto = trova(mic, S.stato.microfono);
+    let id = voluto ? voluto.deviceId : '';
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: id ? { ...VOCE, deviceId: { exact: id } } : VOCE });
+      if (S.micFallito === id) S.micFallito = null;
+    } catch (e) {
+      if (!id || e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e;
+      S.micFallito = id; // the chosen one does not answer: Windows' own, for now
+      avviso('«' + esc(voluto.label ? pulito(voluto.label) : 'Il microfono scelto') + '» non risponde (forse lo usa un altro programma): per ora uso quello di Windows.', '', 8000);
+      id = '';
+      stream = await navigator.mediaDevices.getUserMedia({ audio: VOCE });
+    }
+    chiudiMicrofono();
+    const track = stream.getAudioTracks()[0];
+    S.micStream = stream; S.micId = id; S.micNome = pulito(track && track.label); S.micVoluto = true; S.micNegato = false;
+    const ric = S.stato.microfono;
+    if (id && ric && ric.id !== id) salvaStato({ microfono: { id, nome: ric.nome } }); // found again by its name: keep the new id
+    S.mic = ctx.createMediaStreamSource(stream);
+    S.analyser = ctx.createAnalyser(); S.analyser.fftSize = 2048;
+    S.mic.connect(S.analyser);
+    if (track) track.onended = microfonoStaccato;
+    if (!S.workletPronto) {
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
+      S.workletPronto = true;
+    }
+    $('b-mic-on').hidden = true;
+    if (!S.livelloRaf) S.livelloRaf = requestAnimationFrame(giroLivello);
+    await mostraPeriferiche(); // the names are known only after the permission
+  })();
+  try { return await S.aprendo; } finally { S.aprendo = null; }
+}
+function chiudiMicrofono() {
+  if (S.micStream) S.micStream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  try { if (S.mic) S.mic.disconnect(); } catch (e) { /* already off */ }
+  S.micStream = null; S.mic = null; S.analyser = null; S.livello = 0;
+  disegnaLivello(performance.now());
+}
+function microfonoStaccato() {
+  const eraRec = !!S.rec;
+  chiudiMicrofono();
+  if (eraRec) {
+    fineRegistrazione();
+    avviso('Il microfono si è staccato: ho fermato la registrazione e ho tenuto quello che c\'era.', 'errore', 0);
+  }
+  mostraPeriferiche();
+}
+async function microfono() {
+  await audio();
+  if (!S.mic) await apriMicrofono();
   return S.mic;
 }
+function erroreMicrofono(e) {
+  erroreMicrofonoQuieto(e);
+  const n = e && e.name;
+  let testo = 'Spillis ha bisogno del permesso per il microfono. In alto a sinistra, nella barra della finestra, tocca il lucchetto e scegli «Consenti» per il microfono, poi riprova.';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') testo = 'Non trovo nessun microfono. Collegalo al PC e riprova: Spillis lo vede da solo.';
+  else if (n === 'NotReadableError' || n === 'AbortError') testo = 'Il microfono è occupato da un altro programma che lo tiene tutto per sé. Chiudi quel programma, oppure scegli un altro microfono, poi riprova.';
+  finestra('<h2>Il microfono non risponde</h2><p>' + esc(testo) + '</p>' +
+    '<div class="bottoni"><button class="b primario" onclick="chiudiFinestra()">Ho capito</button></div>');
+}
+function erroreMicrofonoQuieto(e) {
+  S.micNegato = !!e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+  $('b-mic-on').hidden = false;
+  disegnaLivello(performance.now());
+  console.warn('microfono', e);
+}
+function bloccaPeriferiche(on) { $('mic-scelta').disabled = on; $('uscita-scelta').disabled = on; }
+async function usaUscita(id, avvisa) {
+  creaAudio();
+  try {
+    if (PUO_USCITA && S.ctx.sinkId !== id) await S.ctx.setSinkId(id);
+    const v = $('video');
+    if (v.setSinkId && v.sinkId !== id) await v.setSinkId(id);
+    S.uscitaId = id;
+    return true;
+  } catch (e) {
+    if (avvisa) avviso('Non riesco a usare queste cuffie: ' + esc(e.message), 'errore');
+    return false;
+  }
+}
+// the level meter: the loudest sample of each frame, falling back slowly
+function giroLivello() {
+  S.livelloRaf = 0;
+  const a = S.analyser;
+  let pk = 0;
+  if (a) {
+    if (!S.livelloBuf || S.livelloBuf.length !== a.fftSize) S.livelloBuf = new Float32Array(a.fftSize);
+    a.getFloatTimeDomainData(S.livelloBuf);
+    for (let i = 0; i < S.livelloBuf.length; i++) { const v = Math.abs(S.livelloBuf[i]); if (v > pk) pk = v; }
+  }
+  const now = performance.now();
+  S.livello = Math.max(pk, S.livello * 0.92);
+  if (pk > S.livelloMax) S.livelloMax = pk;
+  if (pk >= 0.98) S.picco = now;
+  disegnaLivello(now);
+  if (a) S.livelloRaf = requestAnimationFrame(giroLivello);
+}
+function disegnaLivello(now) {
+  const db = 20 * Math.log10(Math.max(1e-5, S.livello));
+  const f = Math.max(0, Math.min(1, (db + 60) / 60));
+  const el = $('mic-livello');
+  el.firstElementChild.style.width = (f * 100).toFixed(1) + '%';
+  const pct = String(Math.round(f * 100));
+  if (el.getAttribute('aria-valuenow') !== pct) el.setAttribute('aria-valuenow', pct);
+  const troppo = now - S.picco < 1500;
+  el.classList.toggle('troppo', troppo);
+  el.classList.toggle('forte', !troppo && db > -6);
+  let testo;
+  if (!S.micStream) {
+    testo = S.micNegato ? 'Il permesso per il microfono è negato: tocca il lucchetto in alto a sinistra e scegli «Consenti».'
+      : 'Il microfono è spento: tocca «Accendi il microfono». Il permesso si dà una volta sola.';
+  } else if (S.ctx.state !== 'running') testo = 'Tocca un punto qualsiasi della finestra per vedere il livello.';
+  else if (troppo) testo = 'Troppo forte: allontanati un po\' dal microfono.';
+  else testo = 'Parla: la barra si muove. In uso: ' + (S.micNome || 'il microfono di Windows') + '.';
+  if ($('mic-stato').textContent !== testo) $('mic-stato').textContent = testo;
+  $('mic-stato').classList.toggle('attenzione', troppo || !!S.micNegato);
+}
+// the check: 3 seconds of voice, then you hear yourself through the chosen headphones
+async function prova() {
+  if (S.rec || S.inProva) return;
+  try { await microfono(); } catch (e) { return erroreMicrofono(e); }
+  const ctx = await audio();
+  ferma(); disegnaTestina();
+  S.inProva = true;
+  bloccaPeriferiche(true);
+  $('b-rec').disabled = true;
+  const b = $('b-prova');
+  b.classList.add('registrando');
+  $('prova-esito').hidden = true;
+  const node = new AudioWorkletNode(ctx, 'spillis-rec');
+  const sink = ctx.createGain(); sink.gain.value = 0;
+  S.mic.connect(node); node.connect(sink); sink.connect(ctx.destination);
+  const sr = ctx.sampleRate, serve = 3 * sr, parti = [];
+  let presi = 0;
+  node.port.onmessage = (ev) => { if (presi < serve) { parti.push(ev.data.d); presi += ev.data.d.length; } };
+  const t0 = performance.now();
+  await new Promise((res) => {
+    const tick = () => {
+      const left = 3 - (performance.now() - t0) / 1000;
+      b.textContent = 'Parla adesso… ' + Math.max(1, Math.ceil(left));
+      if (presi >= serve || left < -1.5) return res(); // no sound at all: stop anyway
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+  node.port.onmessage = null;
+  try { if (S.mic) S.mic.disconnect(node); } catch (e) { /* the mic went away */ }
+  node.disconnect(); sink.disconnect();
+  const n = Math.min(presi, serve);
+  let pk = 0;
+  S.provaBuf = null;
+  if (n > sr * 0.5) {
+    const data = new Float32Array(n);
+    let o = 0;
+    for (const p of parti) { const d = p.subarray(0, Math.min(p.length, n - o)); data.set(d, o); o += d.length; if (o >= n) break; }
+    for (let i = 0; i < n; i++) { const v = Math.abs(data[i]); if (v > pk) pk = v; }
+    S.provaBuf = ctx.createBuffer(1, n, sr);
+    S.provaBuf.copyToChannel(data, 0);
+  }
+  S.provaPicco = pk;
+  let cls = 'bene', testo = 'Ti sento bene: sei pronto per registrare.';
+  if (!S.provaBuf) { cls = 'male'; testo = 'Dal microfono non è arrivato niente. Guarda di aver scelto quello giusto qui sopra.'; }
+  else if (pk < 0.03) { cls = 'male'; testo = 'Ti sento appena: avvicinati al microfono, oppure guarda di aver scelto quello giusto qui sopra.'; }
+  else if (pk >= 0.98) { cls = 'male'; testo = 'Troppo forte, la voce si rompe: allontanati un po\', oppure abbassa il microfono nelle impostazioni audio di Windows.'; }
+  $('prova-esito').innerHTML = '<p class="' + cls + '">' + esc(testo) + '</p>' +
+    '<div class="riga"><small>Con «' + esc(S.micNome || 'il microfono di Windows') + '»</small>' +
+    (S.provaBuf ? '<button class="b piccolo" id="b-riascolta">Riascolta</button>' : '') + '</div>';
+  $('prova-esito').hidden = false;
+  if (S.provaBuf) { $('b-riascolta').onclick = riascolta; await riascolta(); }
+  S.inProva = false;
+  b.classList.remove('registrando'); b.textContent = TESTO_PROVA;
+  bloccaPeriferiche(false);
+  $('b-rec').disabled = false;
+}
+async function riascolta() {
+  if (!S.provaBuf || S.rec) return;
+  const ctx = await audio();
+  if (S.provaSrc) { try { S.provaSrc.stop(); } catch (e) { /* ended */ } }
+  const src = ctx.createBufferSource();
+  src.buffer = S.provaBuf; src.connect(ctx.destination);
+  S.provaSrc = src;
+  $('b-prova').textContent = 'Riascolto…';
+  await new Promise((res) => { src.onended = res; src.start(); });
+  if (S.provaSrc === src) S.provaSrc = null;
+  if (!S.inProva) $('b-prova').textContent = TESTO_PROVA;
+}
+
+/* ---------------- recording ---------------- */
+const WORKLET = `class R extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage({t:currentTime,d:c.slice(0)});return true}}registerProcessor('spillis-rec',R);`;
 async function registra() {
   if (S.rec) return fineRegistrazione();
+  if (S.inProva) return;
   let t = tracciaScelta();
   if (!t) { aggiungiTraccia(); t = tracciaScelta(); }
   try { await microfono(); }
-  catch (e) {
-    return finestra('<h2>Il microfono non risponde</h2><p>Spillis ha bisogno del permesso per il microfono. In alto a sinistra, ' +
-      'nella barra della finestra, tocca il lucchetto e scegli «Consenti» per il microfono, poi riprova.</p>' +
-      '<div class="bottoni"><button class="b primario" onclick="chiudiFinestra()">Ho capito</button></div>');
-  }
+  catch (e) { return erroreMicrofono(e); }
+  bloccaPeriferiche(true);
+  $('b-prova').disabled = true;
   ferma();
   const ctx = S.ctx;
   const node = new AudioWorkletNode(ctx, 'spillis-rec');
@@ -335,6 +598,8 @@ async function fineRegistrazione() {
   try { S.mic.disconnect(r.node); } catch (e) { /* */ }
   r.node.disconnect(); r.sink.disconnect();
   $('b-rec').classList.remove('attivo'); $('b-rec').textContent = '● REC'; $('dove').textContent = '';
+  bloccaPeriferiche(false);
+  $('b-prova').disabled = false;
   // keep only samples from the start of the take
   let total = 0;
   const parts = [];
@@ -362,7 +627,8 @@ async function fineRegistrazione() {
   S.pos = r.startPos;
   disegna();
   try {
-    await api('PUT', '/api/ripresa?id=' + S.p.id + '&nome=' + file.replace('.wav', ''), wav([buffer], buffer.sampleRate), true);
+    const dati = wav([buffer], buffer.sampleRate);
+    await conRiprova(() => api('PUT', '/api/ripresa?id=' + S.p.id + '&nome=' + file.replace('.wav', ''), dati, true));
     salva(true);
     avviso('Ripresa salvata su «' + esc(t.nome) + '». <button class="b piccolo" onclick="annulla()">Annulla</button>');
   } catch (e) { avviso('La ripresa non è stata salvata: ' + esc(e.message), 'errore', 0); }
@@ -702,6 +968,38 @@ function storia() {
     '<div class="bottoni"><button class="b primario" onclick="chiudiFinestra()">Chiudi</button></div>');
 }
 
+/* ---------------- updates ---------------- */
+// a new version of Spillis arrives by itself: the page reloads when nothing is going on, otherwise it asks first
+const AGG = { firma: null, avvisato: false };
+function occupato() {
+  const a = document.activeElement;
+  return !!(S.rec || S.inProva || S.playing || !$('velo').hidden || !$('tour').hidden ||
+    (a && a.matches && a.matches('input[type=text], input:not([type]), input[type=number]'))); // typing a name or a link
+}
+async function firma() {
+  try { const r = await fetch('/api/ping', { cache: 'no-store' }); return (await r.json()).firma || null; }
+  catch (e) { return null; } // switching to the new version: next time
+}
+async function controllaAggiornamento() {
+  const f = await firma();
+  if (!f) return;
+  if (!AGG.firma) { AGG.firma = f; return; }
+  if (f === AGG.firma) return;
+  if (!AGG.avvisato && !occupato()) return ricarica();
+  AGG.avvisato = true;
+  if (!$('b-aggiorna')) { // shown again if another message took its place
+    avviso('C\'è un aggiornamento: riavvia per vedere le novità. Non si perde niente. <button class="b piccolo" id="b-aggiorna">Riavvia adesso</button>', '', 0);
+    $('b-aggiorna').onclick = ricarica;
+  }
+}
+async function ricarica() {
+  if (S.rec) await fineRegistrazione();
+  ferma();
+  clearTimeout(S.saveTimer);
+  if (S.p) await conRiprova(() => api('PUT', '/api/progetto?id=' + S.p.id, S.p), 10).catch(() => {});
+  location.reload();
+}
+
 /* ---------------- theme ---------------- */
 function tema(t) {
   document.documentElement.dataset.tema = t;
@@ -714,6 +1012,8 @@ function tema(t) {
 /* ---------------- tutorial ---------------- */
 const PASSI = [
   { el: 'r-video', v: '0.1.0', t: 'Il video', d: 'Scegli un video dal PC oppure incolla un link di YouTube e tocca «Scarica». Il cursore regola quanto si sente l\'audio del video.' },
+  { el: 'r-mic', v: '0.3.0', t: 'Microfono e cuffie', d: 'Scegli dai menu il microfono e le cuffie: Spillis se li ricorda, anche quando li stacchi e li ricolleghi. Mentre parli la barra si muove; se diventa rossa sei troppo forte.' },
+  { el: 'b-prova', v: '0.3.0', t: 'La prova', d: 'Prima di registrare tocca qui: parli per 3 secondi e poi ti riascolti nelle cuffie. Spillis ti dice se ti sente bene.' },
   { el: 'r-metronomo', v: '0.1.0', t: 'Il metronomo', d: 'Più lento con −, più veloce con +. Acceso, batte il tempo mentre suoni e registri. «Batti il tempo»: toccalo 4 volte a ritmo.' },
   { el: 'teste-tracce', v: '0.1.0', t: 'Le tracce', d: 'Ogni voce ha la sua traccia: tocca il nome per sceglierla. M la fa tacere, S fa sentire solo lei, il cursore è il volume.' },
   { el: 'b-traccia', v: '0.1.0', t: 'Nuova traccia', d: 'Per l\'a cappella aggiungi una traccia per ogni voce: accordo, percussioni, cantato.' },
@@ -726,8 +1026,8 @@ const PASSI = [
 let passo = -1, soloNovita = null;
 async function statoTutorial() { try { return await api('GET', '/api/stato'); } catch (e) { return {}; } }
 function vNum(v) { return v.split('.').map(Number).reduce((a, x) => a * 1000 + x, 0); }
-async function preparaTutorial() {
-  const st = await statoTutorial();
+function preparaTutorial() {
+  const st = S.stato;
   if (!st.tutorial_visto) { apriTutorial(); return; }
   const nuovi = PASSI.filter((p) => vNum(p.v) > vNum(st.tutorial_visto));
   if (nuovi.length) { $('novita').hidden = false; $('novita').textContent = nuovi.length + (nuovi.length === 1 ? ' novità' : ' novità'); soloNovita = nuovi; }
@@ -802,7 +1102,7 @@ function collega() {
   document.addEventListener('keydown', (e) => {
     if (!$('tour').hidden) { if (e.key === 'Escape') chiudiTutorial(); return; }
     if (!$('velo').hidden) { if (e.key === 'Escape' && !$('finestra').querySelector('.ruota')) chiudiFinestra(); return; }
-    const typing = e.target.matches('input[type=text], input:not([type]), input[type=number]');
+    const typing = e.target.matches('input[type=text], input:not([type]), input[type=number], select');
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); return annulla(); }
     if (typing) return;
     if (e.code === 'Space') { e.preventDefault(); playPausa(); }
@@ -813,11 +1113,57 @@ function collega() {
   });
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', (m) => { if (!localStorage.getItem('spillis-tema')) tema(m.matches ? 'giorno' : 'notte'); });
   addEventListener('resize', () => { if (passo < 0) disegna(); });
+  // microphone and headphones
+  $('mic-scelta').onchange = async (e) => {
+    const val = e.target.value, o = e.target.selectedOptions[0];
+    await salvaStato({ microfono: val ? { id: val, nome: o.textContent } : null });
+    S.micVoluto = true; S.micFallito = null; S.mancante = null;
+    try { await apriMicrofono(); avviso('Microfono: ' + esc(S.micNome || 'quello di Windows') + '. Prova a parlare.'); }
+    catch (err) { erroreMicrofono(err); }
+  };
+  $('uscita-scelta').onchange = async (e) => {
+    const val = e.target.value, o = e.target.selectedOptions[0];
+    await salvaStato({ uscita: val ? { id: val, nome: o.textContent } : null });
+    if (await usaUscita(val, true)) {
+      await audio();
+      click(S.ctx.currentTime + 0.05, true);
+      avviso('Ti ho fatto sentire un «tic»: se è arrivato nelle cuffie giuste, sei a posto.');
+    }
+  };
+  $('b-mic-on').onclick = () => { S.micVoluto = true; apriMicrofono().catch(erroreMicrofono); };
+  $('b-prova').onclick = prova;
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', () => { S.micFallito = null; mostraPeriferiche(); });
+  }
+  // the microphone is open only while Spillis is in view (never closed in the middle of a take)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (!S.rec && !S.inProva) chiudiMicrofono(); }
+    else if (S.micVoluto && !S.micStream) apriMicrofono().catch(erroreMicrofonoQuieto);
+  });
+  // the browser starts the sound only after a touch: the first one wakes it up
+  const sveglia = () => { if (S.ctx && S.ctx.state === 'suspended') S.ctx.resume(); };
+  addEventListener('pointerdown', sveglia, true);
+  addEventListener('keydown', sveglia, true);
+}
+async function preparaPeriferiche() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('mic-stato').textContent = 'Questa finestra non può usare il microfono: apri Spillis dal suo collegamento.';
+    return;
+  }
+  let permesso = 'prompt';
+  try { permesso = (await navigator.permissions.query({ name: 'microphone' })).state; } catch (e) { /* not supported: ask */ }
+  await mostraPeriferiche();
+  if (permesso === 'granted') { S.micVoluto = true; await apriMicrofono().catch(erroreMicrofonoQuieto); }
+  else { $('b-mic-on').hidden = false; disegnaLivello(performance.now()); }
 }
 
 (async function avvio() {
+  AGG.firma = await firma();
   tema(document.documentElement.dataset.tema);
   collega();
   try { await carica(); } catch (e) { avviso('Il programma non risponde: chiudi e riapri Spillis. (' + esc(e.message) + ')', 'errore', 0); return; }
+  S.stato = await statoTutorial();
   preparaTutorial();
+  preparaPeriferiche();
+  setInterval(controllaAggiornamento, 3000);
 })();

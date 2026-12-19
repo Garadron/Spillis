@@ -1,5 +1,46 @@
 # Registro delle versioni di Spillis
 
+## v0.3.0 · 19 dicembre 2026 · Microfono e cuffie, e gli aggiornamenti che arrivano da soli
+
+- **Microfono e cuffie** (il punto 1 del piano, richiesta di Emmanuel del 19 dicembre 2026): un riquadro nuovo a destra.
+  - Il menu del **microfono** con le periferiche del PC, come nei programmi veri. La prima voce è «Quello di Windows»
+    (con il nome del microfono che Windows usa in quel momento).
+  - La scelta **resta**, anche dopo aver chiuso Spillis: è scritta sul PC in `dati/spillis.json`. Se Windows cambia il
+    codice della periferica, Spillis la ritrova dal nome.
+  - Se il microfono scelto è staccato, Spillis usa per un po' quello di Windows e lo dice; quando lo ricolleghi, torna a
+    usarlo da solo. Se si stacca mentre registri, la registrazione si ferma e la parte già registrata resta.
+  - **Il livello si muove** mentre parli: verde, arancione quando sei forte, rosso con la scritta «Troppo forte» quando
+    la voce si rompe.
+  - Il menu delle **cuffie**: il video, le voci e il metronomo escono da quelle scelte. Quando le cambi senti un «tic»,
+    così sai che sono quelle giuste. Anche questa scelta resta.
+  - **La prova**: «Prova: registra 3 secondi e riascolta». Conta i secondi mentre parli, poi ti fa riascoltare nelle
+    cuffie e ti dice se ti sente bene, se sei troppo piano o troppo forte. «Riascolta» la ripete.
+  - Mentre registri, microfono e cuffie non si cambiano (i menu si bloccano). Il microfono si spegne quando Spillis è
+    ridotto a icona e si riaccende quando torni, così Windows non lo segna acceso per niente.
+  - Se il microfono non risponde, la finestra spiega il perché giusto: il permesso, nessun microfono collegato, oppure
+    un altro programma che lo tiene tutto per sé.
+- **Gli aggiornamenti arrivano da soli** (Regola Mondiale «Gli aggiornamenti senza riavvio»; mancava dalla v0.1.0): il
+  server di Spillis resta acceso anche dopo aver chiuso la finestra, quindi prima le novità arrivavano solo riavviando
+  il PC.
+  - Quando il programma cambia, il server nuovo prende il posto di quello vecchio da solo, ma solo quando non c'è niente
+    da scrivere (una ripresa, un video, un'esportazione). Se il codice nuovo avesse un errore, resta acceso il vecchio.
+  - La pagina si ricarica da sola quando non stai facendo niente; se stai registrando, suonando o scrivendo, compare
+    l'avviso «C'è un aggiornamento» con il tasto «Riavvia adesso», che prima chiude e salva la ripresa.
+  - I salvataggi e le riprese riprovano da soli per qualche secondo se il server sta cambiando versione.
+- **Sistemato**: due salvataggi nello stesso momento potevano scontrarsi su Windows e uno andava perso (il file del
+  progetto e quello delle scelte). Ora si mettono in fila.
+- **Più sicuro**: il server risponde solo alla pagina di Spillis. Un altro sito aperto nel browser non può mandargli
+  comandi, nemmeno con un indirizzo truccato che porta al PC.
+- Il **tutorial** ha due passi nuovi, «Microfono e cuffie» e «La prova» (v0.3.0): chi l'aveva già visto trova «2 novità»
+  sul tasto.
+- La **prova automatica** controlla anche il menu dei microfoni, il livello che si muove, la scelta che resta (anche con
+  il codice della periferica cambiato), le cuffie, la prova di 3 secondi, i menu bloccati durante la registrazione e gli
+  aggiornamenti: la pagina che si ricarica da sola, l'avviso durante una ripresa, il server nuovo che prende il posto
+  del vecchio. 56 controlli, tutti a posto. Screenshot di giorno e di notte (anche del riquadro e del risultato della
+  prova) guardati prima di consegnare.
+- File: `spillis/server.py`, `spillis/static/index.html`, `spillis/static/app.js`, `spillis/static/style.css`,
+  `tests/prova_spillis.py`, `docs/PIANO.md`, `PROMEMORIA.md`, `README.md`, `CLAUDE.md`.
+
 ## v0.2.0 · 19 dicembre 2026 · Spillo Pio: l'icona, il cameo e la storia
 
 - **L'icona è Spillo Pio**, il gatto di Emmanuel, con i suoi occhi così come sono (uno tutto nero, uno verde): il

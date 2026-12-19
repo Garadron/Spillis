@@ -87,6 +87,22 @@ html[data-tema="giorno"] .vuoto { color: var(--soft); }
 .spunta { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .spunta input { width: 18px; height: 18px; accent-color: var(--accent); }
 .nota { margin: 0; font-size: 13px; color: var(--soft); }
+.nota.attenzione { color: var(--warn); font-weight: 600; }
+.scelta { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+select.campo { width: 100%; font: inherit; font-size: 15px; color: var(--text); cursor: pointer; }
+select.campo:disabled { opacity: .55; cursor: default; }
+.livello { height: 14px; border-radius: 7px; background: var(--card2); border: 1px solid var(--line); overflow: hidden; }
+.livello div { height: 100%; width: 0; background: var(--ok); border-radius: 7px; }
+.livello.forte div { background: var(--warn); }
+.livello.troppo div { background: var(--rec); }
+.b.registrando { background: var(--rec-bg); border-color: var(--rec); font-weight: 600; }
+.esito { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--card2);
+  border: 1px solid var(--line); }
+.esito p { margin: 0; font-weight: 600; }
+.esito p.bene { color: var(--ok); }
+.esito p.male { color: var(--warn); }
+.esito .riga { align-items: center; justify-content: space-between; }
+.esito small { color: var(--soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bpm { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bpm div { display: flex; flex-direction: column; align-items: center; }
 .bpm input { width: 96px; text-align: center; font-size: 28px; font-weight: 700; background: transparent;

@@ -15,7 +15,10 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import uuid
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -26,12 +29,95 @@ PROJECTS = os.path.join(DATA, 'progetti')
 EXPORTS = os.path.join(DATA, 'esportati')
 STATE = os.path.join(DATA, 'spillis.json')
 PORT = int(os.environ.get('SPILLIS_PORTA') or 8740)
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 SAFE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
+HOSTS = (f'127.0.0.1:{PORT}', f'localhost:{PORT}')
+ORIGINS = tuple('http://' + h for h in HOSTS)
+BUSY = 0                      # writes in progress (takes, video, export): no restart in the middle of one
+BUSY_LOCK = threading.Lock()
+LEAVING = threading.Event()   # a newer server asked this one to make room
+
 os.makedirs(PROJECTS, exist_ok=True)
 os.makedirs(EXPORTS, exist_ok=True)
+
+
+@contextmanager
+def busy():
+    global BUSY
+    with BUSY_LOCK:
+        BUSY += 1
+    try:
+        yield
+    finally:
+        with BUSY_LOCK:
+            BUSY -= 1
+
+
+# ---- updates: a new version arrives by itself (the page reloads, the server hands over to its new code)
+def code_files(only_py=False):
+    out = []
+    here = os.path.join(ROOT, 'spillis')
+    for base in (here,) if only_py else (here, STATIC):
+        for name in os.listdir(base):
+            path = os.path.join(base, name)
+            if os.path.isfile(path) and (name.endswith('.py') or (base == STATIC and not only_py)):
+                out.append(path)
+    return out
+
+
+def stamp(only_py=False):
+    return str(int(max((os.path.getmtime(p) for p in code_files(only_py)), default=0) * 1000))
+
+
+def compiles():
+    try:
+        for path in code_files(True):
+            with open(path, encoding='utf-8') as f:
+                compile(f.read(), path, 'exec')
+        return True
+    except (SyntaxError, ValueError, OSError):
+        return False
+
+
+def watch_code():
+    """When the program's code changes, start the new server: it takes over as soon as nothing is being written."""
+    mine, tried, child = stamp(True), None, None
+    while not LEAVING.is_set():
+        time.sleep(2)
+        if child and child.poll() is None:
+            continue  # the new one is waiting for its turn
+        now = stamp(True)
+        if now in (mine, tried):
+            continue
+        time.sleep(1.5)  # let the update finish writing its files
+        if stamp(True) != now or not compiles():
+            continue
+        tried = now  # if the new one does not start, this one keeps going until the next change
+        child = subprocess.Popen([sys.executable, '-I', os.path.abspath(__file__), '--no-window', '--riavvio'],
+                                 creationflags=NO_WINDOW, close_fds=True)
+
+
+def take_over():
+    """The new server: asks the old one to make room (it waits while a take or an export is being written)."""
+    while True:
+        try:
+            req = urllib.request.Request(f'http://127.0.0.1:{PORT}/api/lascia', data=b'{}', method='POST')
+            with urllib.request.urlopen(req, timeout=5) as r:
+                if json.load(r).get('ok'):
+                    break
+        except urllib.error.HTTPError as e:
+            if e.code != 409:
+                return False  # an old server that cannot hand over: it stays
+        except OSError:
+            break  # nobody there: just start
+        time.sleep(1)
+    for _ in range(600):
+        if not running():
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def tool(name):
@@ -43,19 +129,39 @@ def tool(name):
     return cand if os.path.exists(cand) else name
 
 
+JSON_LOCK = threading.RLock()  # two saves at once must not trip over each other (Windows locks open files)
+
+
 def read_json(path, default):
-    try:
-        with open(path, encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
+    with JSON_LOCK:
+        try:
+            with open(path, encoding='utf-8') as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return default
+
+
+def update_state(**changes):
+    """Read, change and write the app state in one go, so two changes at once do not undo each other."""
+    with JSON_LOCK:
+        st = read_json(STATE, {})
+        st.update(changes)
+        write_json(STATE, st)
 
 
 def write_json(path, data):
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    with JSON_LOCK:
+        tmp = f'{path}.{uuid.uuid4().hex[:8]}.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        for attempt in range(20):  # an antivirus or the search index may hold the file for a moment
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
 
 
 def project_dir(pid):
@@ -72,9 +178,7 @@ def new_project(name='Progetto nuovo'):
             'bpm': 100, 'metronomo': False, 'conteggio': True, 'volume_originale': 1.0, 'zoom': 60,
             'tracce': [{'id': 't1', 'nome': 'Voce 1', 'volume': 1.0, 'muto': False, 'solo': False, 'clip': []}]}
     write_json(os.path.join(d, 'progetto.json'), data)
-    st = read_json(STATE, {})
-    st['ultimo'] = pid
-    write_json(STATE, st)
+    update_state(ultimo=pid)
     return data
 
 
@@ -215,12 +319,22 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     # ---- routes
+    def allowed(self, writing):
+        """Only Spillis' own page: other sites (and addresses that point here by a trick) get nothing."""
+        origin = self.headers.get('Origin')
+        if self.headers.get('Host') not in HOSTS or (writing and origin is not None and origin not in ORIGINS):
+            self.send_json({'errore': 'no'}, 403)
+            return False
+        return True
+
     def do_GET(self):
+        if not self.allowed(False):
+            return
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
             if u.path == '/api/ping':
-                return self.send_json({'ok': True, 'versione': VERSION})
+                return self.send_json({'ok': True, 'versione': VERSION, 'firma': stamp(), 'pid': os.getpid()})
             if u.path == '/api/stato':
                 return self.send_json(read_json(STATE, {}))
             if u.path == '/api/progetti':
@@ -230,9 +344,7 @@ class Handler(BaseHTTPRequestHandler):
                 p = read_json(os.path.join(project_dir(pid), 'progetto.json'), None) if pid else None
                 if not p:
                     p = new_project()
-                st = read_json(STATE, {})
-                st['ultimo'] = p['id']
-                write_json(STATE, st)
+                update_state(ultimo=p['id'])
                 return self.send_json(p)
             if u.path.startswith('/media/'):
                 parts = u.path.split('/')
@@ -250,14 +362,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'errore': str(e)}, 400)
 
     def do_PUT(self):
+        if not self.allowed(True):
+            return
+        with busy():
+            return self.put()
+
+    def put(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
             if u.path == '/api/stato':
-                st = read_json(STATE, {})
                 new = json.loads(self.body().decode('utf-8'))
-                st.update({k: v for k, v in new.items() if k in ('tutorial_visto',)})
-                write_json(STATE, st)
+                if not isinstance(new, dict):
+                    raise ValueError('stato non valido')
+                st = {}
+                for k, v in new.items():
+                    if k == 'tutorial_visto' and isinstance(v, str) and len(v) < 20:
+                        st[k] = v
+                    elif k in ('microfono', 'uscita'):  # the chosen device: {id, nome}, or None for Windows' own
+                        ok = v is None or (isinstance(v, dict) and isinstance(v.get('id'), str) and
+                                           isinstance(v.get('nome'), str) and len(v['id']) < 300 and len(v['nome']) < 300)
+                        if not ok:
+                            raise ValueError('periferica non valida')
+                        st[k] = None if v is None else {'id': v['id'], 'nome': v['nome']}
+                update_state(**st)
                 return self.send_json({'ok': True})
             d = project_dir(q.get('id'))
             if u.path == '/api/progetto':
@@ -278,6 +406,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'errore': str(e)}, 400)
 
     def do_POST(self):
+        if not self.allowed(True):
+            return
+        if urlparse(self.path).path == '/api/lascia':
+            with BUSY_LOCK:
+                if BUSY:
+                    return self.send_json({'errore': 'occupato'}, 409)
+                LEAVING.set()
+            self.send_json({'ok': True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+        with busy():
+            return self.post()
+
+    def post(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
@@ -342,14 +484,24 @@ def main():
         except Exception:
             pass
     window = '--no-window' not in sys.argv
-    if running():
+    if '--riavvio' in sys.argv:
+        if not take_over():
+            return
+    elif running():
         if window:
             open_window()
         return
     srv = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+    threading.Thread(target=watch_code, daemon=True).start()
     if window:
         threading.Timer(0.6, open_window).start()
     srv.serve_forever()
+    srv.socket.close()  # the new server comes in; a write still in progress finishes first
+    for _ in range(3000):
+        with BUSY_LOCK:
+            if not BUSY:
+                break
+        time.sleep(0.1)
 
 
 if __name__ == '__main__':

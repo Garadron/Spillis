@@ -2,10 +2,11 @@
 
 ## Prossimi passi (in ordine)
 
-Il piano aggiornato è in [docs/PIANO.md](docs/PIANO.md) (19 dicembre 2026): si parte dalla scelta del microfono.
+Il piano aggiornato è in [docs/PIANO.md](docs/PIANO.md). La scelta del microfono e delle cuffie è fatta (v0.3.0).
 
-1. **Emmanuel prova la prima bozza** (19 dicembre 2026): un video dal PC o da YouTube, due o tre voci con le cuffie,
-   l'esportazione. Quello che non è comodo si corregge subito.
+1. **Emmanuel prova la bozza** (dal 19 dicembre 2026): sceglie il microfono e le cuffie, fa la prova dei 3 secondi,
+   carica un video dal PC o da YouTube, registra due o tre voci con le cuffie, esporta. Quello che non è comodo si
+   corregge subito. Gli aggiornamenti arrivano da soli, anche con Spillis aperto.
 2. **Separare voce e musica da sole** (Demucs, sul PC, gratis): caricato il video, Spillis fa le tracce «Voci
    originali» e «Musica», così per doppiare si toglie la voce e resta la base.
 3. **Le battute scritte** (Whisper, come in Pog Studio e Pog Forge): le frasi sotto il video, al tempo giusto, come un
@@ -20,6 +21,10 @@ Il piano aggiornato è in [docs/PIANO.md](docs/PIANO.md) (19 dicembre 2026): si 
    nella stanza con il codice.
 
 ## Da sapere
+
+- **La posta** (19 dicembre 2026): niente Gmail «Posta di Spillis», perché Emmanuel non può farne altri. Le email
+  partono dal dominio (`spillis@garadron.it`), con Brevo (gratis) e Cloudflare Email Routing (gratis): vedi
+  [docs/PIANO.md](docs/PIANO.md). Si prepara al punto 5 (le stanze online).
 
 - Il diritto d'autore (spiegato a Emmanuel il 19 dicembre 2026): una cover a cappella resta un'opera di chi ha scritto
   la canzone (melodia e testo), anche cantata male. Instagram ha la licenza per la musica nei Reel; su YouTube le
