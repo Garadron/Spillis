@@ -1,5 +1,15 @@
 # Registro delle versioni di Spillis
 
+## v0.6.0 · 20 dicembre 2026 · Le riprese si tagliano trascinando i bordi
+
+- **Nuovo**: trascinando il bordo sinistro o destro di una ripresa si taglia l'inizio o la fine, senza toccare il
+  resto. La voce resta al suo tempo, e la parte tagliata resta nel file: trascinando indietro, o con Annulla, torna
+  tutta.
+- La **prova automatica** controlla il taglio (destro, sinistro, il limite della registrazione, il salvataggio e
+  Annulla). 91 controlli, tutti a posto.
+- File: `spillis/static/app.js`, `spillis/static/style.css`, `spillis/server.py` (il numero della versione),
+  `tests/prova_spillis.py`.
+
 ## v0.5.1 · 20 dicembre 2026 · La finestra stretta non esce più dallo schermo
 
 - **Sistemato**: in una finestra stretta (come quella di un telefono, o mezzo schermo di un portatile) la fila dei tasti

@@ -1,7 +1,7 @@
 /* © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 
 const S = {
   p: null,              // the project (saved on disk by the server)
@@ -757,17 +757,23 @@ function disegna() {
 function clipEl(t, c) {
   const el = document.createElement('div');
   el.className = 'clip' + (c.id === S.sel ? ' selezionata' : '');
+  el.dataset.id = c.id;
   el.style.left = (c.start * zoom()) + 'px';
   el.style.width = Math.max(4, c.len * zoom()) + 'px';
-  el.title = 'Trascina per spostare. Canc per togliere.';
+  el.title = 'Trascina per spostare, trascina un bordo per tagliare l\'inizio o la fine. Canc per togliere.';
   const cv = document.createElement('canvas');
   el.appendChild(cv);
+  ['sx', 'dx'].forEach((lato) => {
+    const h = document.createElement('div');
+    h.className = 'bordo ' + lato;
+    h.title = lato === 'sx' ? 'Trascina per tagliare l\'inizio' : 'Trascina per tagliare la fine';
+    h.onpointerdown = (e) => taglia(e, el, cv, t, c, lato);
+    el.appendChild(h);
+  });
   requestAnimationFrame(() => ondaClip(cv, c));
   el.onpointerdown = (e) => {
     e.stopPropagation();
-    S.sel = c.id; S.p.scelta = t.id;
-    document.querySelectorAll('.clip').forEach((x) => x.classList.remove('selezionata'));
-    el.classList.add('selezionata');
+    scegliClip(el, t, c);
     const x0 = e.clientX, s0 = c.start;
     let moved = false;
     el.setPointerCapture(e.pointerId);
@@ -786,6 +792,39 @@ function clipEl(t, c) {
     };
   };
   return el;
+}
+function scegliClip(el, t, c) {
+  S.sel = c.id; S.p.scelta = t.id;
+  document.querySelectorAll('.clip').forEach((x) => x.classList.remove('selezionata'));
+  el.classList.add('selezionata');
+}
+// drag an edge to cut the start or the end of a take: the audio stays where it is in time, and the part cut away is
+// still in the file (dragging back, or Annulla, brings it back)
+function taglia(e, el, cv, t, c, lato) {
+  e.stopPropagation(); e.preventDefault();
+  if (S.rec) return;
+  scegliClip(el, t, c);
+  const h = e.currentTarget, x0 = e.clientX, s0 = c.start, in0 = c.in, len0 = c.len, MIN = 0.1;
+  const b = S.buf[c.file], fine = b ? b.duration : in0 + len0;
+  let moved = false;
+  h.setPointerCapture(e.pointerId);
+  h.onpointermove = (m) => {
+    const dx = m.clientX - x0;
+    if (!moved && Math.abs(dx) < 2) return;
+    if (!moved) { ricorda(); moved = true; }
+    const dt = dx / zoom();
+    if (lato === 'sx') {
+      const d = Math.min(Math.max(dt, -in0, -s0), len0 - MIN);
+      c.start = s0 + d; c.in = in0 + d; c.len = len0 - d;
+    } else c.len = Math.max(MIN, Math.min(len0 + dt, fine - in0));
+    el.style.left = (c.start * zoom()) + 'px';
+    el.style.width = Math.max(4, c.len * zoom()) + 'px';
+    ondaClip(cv, c);
+  };
+  h.onpointerup = () => {
+    h.onpointermove = null; h.onpointerup = null;
+    if (moved) { salva(); if (S.playing) { const p = posizione(); ferma(); S.pos = p; suona(); } }
+  };
 }
 function ondaClip(cv, c) {
   const pk = S.peaks[c.file];
@@ -1339,7 +1378,7 @@ const PASSI = [
   { el: 'teste-tracce', v: '0.1.0', t: 'Le tracce', d: 'Ogni voce ha la sua traccia: tocca il nome per sceglierla. M la fa tacere, S fa sentire solo lei, il cursore è il volume.' },
   { el: 'b-traccia', v: '0.1.0', t: 'Nuova traccia', d: 'Per l\'a cappella aggiungi una traccia per ogni voce: accordo, percussioni, cantato.' },
   { el: 'b-rec', v: '0.1.0', t: 'Registra', d: 'Registra sulla traccia scelta, dal punto dove sei. Con il conto senti 4 battiti prima di partire. Tocca di nuovo per fermare (o il tasto R).' },
-  { el: 'b-play', v: '0.1.0', t: 'Ascolta', d: 'Play e pausa (anche con la barra spaziatrice). Tocca il righello per spostarti; trascina una ripresa per metterla a tempo.' },
+  { el: 'b-play', v: '0.6.0', t: 'Ascolta e sistema', d: 'Play e pausa (anche con la barra spaziatrice). Tocca il righello per spostarti. Trascina una ripresa per metterla a tempo; trascina il suo bordo sinistro o destro per tagliare il pezzo in più all\'inizio o alla fine.' },
   { el: 'b-annulla', v: '0.1.0', t: 'Annulla', d: 'Hai sbagliato? «Annulla» (o Ctrl+Z) torna indietro. Le riprese restano salvate sul PC.' },
   { el: 'b-esporta', v: '0.1.0', t: 'Esporta il video', d: 'Mette insieme video e voci e ti apre la cartella con il file pronto per Instagram e i social.' },
   { el: 'b-storia', v: '0.2.0', t: 'Spillo Pio', d: 'Il gatto dell\'icona è Spillo Pio, il gatto di Emmanuel, con i suoi occhi. Tocca qui per la storia di Spillis.' },

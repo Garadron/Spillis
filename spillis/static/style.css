@@ -169,6 +169,15 @@ select.campo:disabled { opacity: .55; cursor: default; }
   cursor: grab; border: 1px solid transparent; }
 .clip canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .clip.selezionata { border-color: var(--testina); box-shadow: 0 0 0 1px var(--testina); }
+.clip .bordo { position: absolute; top: 0; bottom: 0; width: min(10px, 30%); cursor: ew-resize; z-index: 1;
+  touch-action: none; }
+.clip .bordo.sx { left: 0; }
+.clip .bordo.dx { right: 0; }
+.clip .bordo::after { content: ''; position: absolute; top: 25%; bottom: 25%; width: 3px; border-radius: 2px;
+  background: var(--testina); opacity: 0; }
+.clip .bordo.sx::after { left: 2px; }
+.clip .bordo.dx::after { right: 2px; }
+.clip:hover .bordo::after, .clip.selezionata .bordo::after { opacity: .9; }
 .clip.registrando { background: var(--rec-bg); border-color: var(--rec); }
 .clip span { position: absolute; left: 6px; top: 2px; font-size: 11px; color: var(--soft); pointer-events: none; }
 .testina { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--testina); pointer-events: none; left: 0; }

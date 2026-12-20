@@ -283,6 +283,37 @@ def main():
             clip = saved['tracce'][0]['clip']
             check(len(clip) == 1 and os.path.exists(os.path.join(data, 'progetti', pid, 'riprese', clip[0]['file'])),
                   'la ripresa è salvata sul disco')
+
+            # cut the start and the end of a take by dragging its edges; Annulla brings the whole take back
+            def trascina(sel, dx):
+                bb = pg.locator(sel).bounding_box()
+                x, y = bb['x'] + bb['width'] / 2, bb['y'] + bb['height'] / 2
+                pg.mouse.move(x, y)
+                pg.mouse.down()
+                pg.mouse.move(x + dx / 2, y, steps=4)
+                pg.mouse.move(x + dx, y, steps=4)
+                pg.mouse.up()
+            z = pg.evaluate('zoom()')
+            c0 = pg.evaluate('({...S.p.tracce[0].clip[0]})')
+            trascina('#corsie-tracce .clip .bordo.dx', -0.5 * z)
+            c1 = pg.evaluate('({...S.p.tracce[0].clip[0]})')
+            check(abs(c1['len'] - (c0['len'] - 0.5)) < 0.05 and c1['start'] == c0['start'] and c1['in'] == c0['in'],
+                  f"il bordo destro taglia la fine della ripresa (da {c0['len']:.2f} a {c1['len']:.2f} s)")
+            trascina('#corsie-tracce .clip .bordo.sx', 0.3 * z)
+            c2 = pg.evaluate('({...S.p.tracce[0].clip[0]})')
+            check(abs(c2['start'] - (c0['start'] + 0.3)) < 0.05 and abs(c2['in'] - (c0['in'] + 0.3)) < 0.05 and
+                  abs(c2['start'] + c2['len'] - (c1['start'] + c1['len'])) < 0.01,
+                  'il bordo sinistro taglia l\'inizio, e la voce resta al suo tempo')
+            trascina('#corsie-tracce .clip .bordo.dx', 5 * z)
+            c3 = pg.evaluate('[S.p.tracce[0].clip[0], S.buf[S.p.tracce[0].clip[0].file].duration]')
+            check(abs(c3[0]['in'] + c3[0]['len'] - c3[1]) < 0.01, 'il bordo non va oltre la fine di quello che hai registrato')
+            pg.wait_for_timeout(900)
+            saved = json.load(open(os.path.join(data, 'progetti', pid, 'progetto.json'), encoding='utf-8'))
+            check(abs(saved['tracce'][0]['clip'][0]['in'] - c2['in']) < 0.01, 'il taglio è salvato nel progetto')
+            for _ in range(3):
+                pg.click('#b-annulla')
+            c4 = pg.evaluate('({...S.p.tracce[0].clip[0]})')
+            check(all(abs(c4[k] - c0[k]) < 1e-6 for k in ('start', 'in', 'len')), 'Annulla riporta la ripresa intera')
             pg.click('#b-traccia')
             pg.click('#b-rec')
             pg.wait_for_timeout(1500)
