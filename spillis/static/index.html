@@ -34,6 +34,7 @@
 <main class="corpo">
   <section class="schermo" id="schermo">
     <video id="video" playsinline preload="auto"></video>
+    <div id="copione" class="copione" hidden aria-live="polite"><p id="copione-ora"></p><p id="copione-dopo"></p></div>
     <div id="vuoto" class="vuoto">
       <img src="spillo-pio.png" alt="Spillo Pio" title="Spillo Pio" class="cameo" width="132" height="132">
       <p class="titolo">Carica un video per cominciare</p>
@@ -52,6 +53,7 @@
       <label class="cursore">Audio del video <input id="vol-orig" type="range" min="0" max="1" step="0.05" value="1"><span id="vol-orig-v">100%</span></label>
       <div class="separa" id="r-separa">
         <button id="b-separa" class="b largo">Separa voce e musica</button>
+        <button id="b-battute" class="b largo">Scrivi le battute</button>
         <div id="sep-lavoro" class="lavoro" hidden>
           <p id="sep-testo" class="nota" aria-live="polite"></p>
           <div id="sep-barra" class="avanza" role="progressbar" aria-label="A che punto è" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
@@ -103,6 +105,7 @@
     <div class="teste" id="teste">
       <div class="testa righello-testa"></div>
       <div id="teste-orig"></div>
+      <div id="teste-battute" class="testa battute-testa" hidden><span>Battute</span><small>tocca una battuta per registrarla</small></div>
       <div id="teste-tracce"></div>
       <button id="b-traccia" class="b largo">+ Nuova traccia</button>
     </div>
@@ -110,6 +113,7 @@
       <div class="contenuto" id="contenuto">
         <canvas id="righello" class="righello" height="28"></canvas>
         <div id="corsie-orig"></div>
+        <div id="corsia-battute" class="corsia battute" hidden></div>
         <div id="corsie-tracce"></div>
         <div id="testina" class="testina"></div>
       </div>

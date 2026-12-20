@@ -5,8 +5,10 @@ Checks: the page opens with no errors; the tutorial starts by itself the first t
 button (bubble fully on screen, lit area visible), and never again (also in a fresh browser); the microphone menu lists
 the devices, the level moves, the choice is remembered, the 3-second check records and plays back; a video loads; its
 voice and music come apart (the AI is a stand-in: the same jobs, nothing downloaded), first asking, waiting while OBS is
-streaming, with «Ferma» and «Fallo adesso lo stesso»; a take is recorded, saved and survives a reload; Annulla works; a
-new version arrives by itself (page and server); the export makes an mp4. Screenshots day and night.
+streaming, with «Ferma» and «Fallo adesso lo stesso»; the lines are written (from the parted voice), shown over the
+video and in the timeline, one line is recorded and stops by itself, a line is corrected; a take is recorded, saved and
+survives a reload; Annulla works; a new version arrives by itself (page and server); the export makes an mp4.
+Screenshots day and night.
 
     python -I tests\\prova_spillis.py
 """
@@ -223,6 +225,49 @@ def main():
             check(aspetta(pg, '!!S.stem && S.stem.chiave === S.p.separazione.fatto', 30000),
                   '«Fallo adesso lo stesso» separa subito, anche in diretta')
             diretta(False)
+
+            # the lines: Whisper (a stand-in here) writes them; REC records one line and stops by itself at its end
+            pg.click('#b-battute')
+            check(aspetta(pg, "!document.getElementById('velo').hidden && "
+                              "document.getElementById('finestra').textContent.includes('Whisper')", 5000),
+                  'per le battute Spillis chiede prima il permesso per Whisper, con il peso')
+            pg.click('#ia-si')
+            check(aspetta(pg, 'S.p.battute && S.p.battute.length === 3', 30000), 'Whisper scrive le battute')
+            pid = pg.evaluate('S.p.id')
+            tr = json.load(open(os.path.join(data, 'progetti', pid, 'battute.json'), encoding='utf-8'))
+            check(tr.get('fonte') == 'voci', 'Whisper ha ascoltato la voce separata, non tutto il suono')
+            check(pg.evaluate("document.querySelectorAll('#corsia-battute .battuta').length") == 3 and
+                  pg.is_visible('#teste-battute') and pg.inner_text('#b-battute').startswith('✓'),
+                  'le battute sono nella timeline, e il tasto lo dice')
+            pg.evaluate('vai(S.p.battute[0].start + 0.2)')
+            check(aspetta(pg, "!document.getElementById('copione').hidden && "
+                              "document.getElementById('copione-ora').textContent === S.p.battute[0].testo", 3000),
+                  'sotto il video si legge la battuta del momento')
+            pg.click('#corsia-battute .battuta[data-id="b2"]')
+            check(pg.inner_text('#b-rec').startswith('● REC battuta'), 'scelta una battuta, il tasto dice «REC battuta»')
+            pg.click('#b-rec')
+            check(aspetta(pg, '!S.rec && S.p.tracce[0].clip.length === 1', 15000),
+                  'la registrazione della battuta si ferma da sola alla sua fine')
+            c, b2 = pg.evaluate('[S.p.tracce[0].clip[0], S.p.battute[1]]')
+            check(abs(c['start'] - b2['start']) < 0.25 and abs(c['len'] - (b2['end'] - b2['start'] + 0.35)) < 0.35,
+                  f"la ripresa copre solo la battuta ({c['start']:.2f}–{c['start'] + c['len']:.2f} s, "
+                  f"la battuta {b2['start']:.2f}–{b2['end']:.2f} s)")
+            for tema in ('giorno', 'notte'):
+                pg.evaluate(f"tema('{tema}'); vai(S.p.battute[1].start + 0.3)")
+                pg.wait_for_timeout(250)
+                pg.screenshot(path=os.path.join(SHOTS, f'battute-{tema}.png'))
+            pg.click('#b-annulla')
+            check(pg.evaluate('S.p.tracce[0].clip.length') == 0, 'Annulla toglie la ripresa della battuta')
+            pg.dblclick('#corsia-battute .battuta[data-id="b2"]')
+            pg.fill('#bt-testo', 'Seconda battuta, corretta.')
+            pg.click('#bt-si')
+            check(pg.evaluate('S.p.battute[1].testo') == 'Seconda battuta, corretta.', 'una battuta si corregge con il doppio clic')
+            pg.evaluate('scegliBattuta("b1")')
+            pg.keyboard.press('ArrowRight')
+            dopo = pg.evaluate('S.battuta')
+            pg.keyboard.press('ArrowLeft')
+            check(dopo == 'b2' and pg.evaluate('S.battuta') == 'b1', 'con le frecce si passa alla battuta dopo e a quella prima')
+            pg.evaluate('scegliBattuta(null)')
             pg.click('#b-metro')
             pg.uncheck('#conteggio')
             pg.click('#b-rec')

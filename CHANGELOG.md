@@ -1,5 +1,43 @@
 # Registro delle versioni di Spillis
 
+## v0.5.0 · 20 dicembre 2026 · Le battute scritte, con Whisper sul PC
+
+- **Scrivi le battute** (il punto 3 del piano; richiesta di Emmanuel, girata da Archivista il 20 dicembre 2026): un
+  tasto nel riquadro del video. Spillis ascolta il video con **Whisper**, l'IA gratuita di OpenAI, che lavora sul PC, e
+  scrive le frasi con il loro tempo. Il video non va su internet.
+  - Se sul PC c'è anche Demucs, prima separa la voce e Whisper ascolta solo quella: capisce meglio e non si inventa
+    parole quando suona solo la musica. Le frasi inventate tipiche (come «Sottotitoli a cura di…») si tolgono.
+  - Le frasi diventano battute che si dicono in un fiato: si dividono alla fine di una frase, a una pausa, o quando una
+    battuta diventa troppo lunga. La lingua la riconosce da solo.
+  - Con una scheda video NVIDIA usa il modello più preciso (turbo); senza, quello piccolo (small), che va bene anche con
+    il processore.
+- **Il copione sotto il video**: la battuta del momento, grande, e sotto la prossima («poi: …»). Mentre registri una
+  battuta si accende di rosso.
+- **La corsia «Battute»** nella timeline. Tocchi una battuta e REC diventa **«REC battuta»**: parte due secondi prima per
+  prendere il tempo (senza conto) e **si ferma da solo** quando la battuta finisce. La ripresa copre solo quella battuta;
+  se non va bene la rifai (quella nuova copre la vecchia, Annulla la riporta).
+  - Le frecce **← →** passano alla battuta dopo o a quella prima.
+  - Il **doppio clic** su una battuta la corregge (anche questo si annulla).
+  - Le correzioni restano tue: sono salvate nel progetto e Whisper non le riscrive. Un video nuovo toglie le battute di
+    quello vecchio.
+- **L'IA chiede il permesso** anche per Whisper: la finestra dice che cos'è e quanto pesa (circa 1,7 GB in più se Demucs
+  c'è già; da zero circa 5,1 GB con una scheda NVIDIA, 800 MB senza). Tutto nella stessa cartella `dati/ia`. Come per
+  Demucs: a bassa priorità, un lavoro alla volta, mai durante una live (aspetta la fine della diretta di OBS), con
+  «Ferma» e «Fallo adesso lo stesso».
+- **Provato davvero** sul PC di Emmanuel (scheda RTX 4070), con la clip di prova (una voce italiana sopra una musica):
+  Demucs separa la voce e Whisper scrive le 5 battute **giuste parola per parola** («Buongiorno a tutti. Oggi proviamo a
+  doppiare questo video. …»), con il tempo di ognuna e l'italiano riconosciuto da solo: 16 secondi per 16,5 secondi di
+  video. Whisper è già scaricato sul PC di Emmanuel (la cartella `dati/ia` ora pesa 7,4 GB).
+- Il **tutorial** ha il passo nuovo «Le battute» (v0.5.0): chi aveva già visto quello della v0.4.0 trova «1 novità» sul
+  tasto.
+- La **prova automatica** fa tutto il giro con un'IA finta: il permesso per Whisper con il peso, le battute scritte
+  dalla voce separata, la corsia, il copione al tempo giusto, «REC battuta» che si ferma da solo alla fine della
+  battuta, Annulla, la correzione con il doppio clic, le frecce. 85 controlli, tutti a posto. Screenshot di giorno e di
+  notte guardati prima di consegnare.
+- File: `spillis/ia.py`, `spillis/ia_lavoro.py`, `spillis/server.py`, `spillis/static/index.html`,
+  `spillis/static/app.js`, `spillis/static/style.css`, `tests/prova_spillis.py`, `docs/PIANO.md`, `PROMEMORIA.md`,
+  `README.md`, `CLAUDE.md`.
+
 ## v0.4.0 · 20 dicembre 2026 · Voce e musica separate, con l'IA sul PC
 
 - **Separa voce e musica** (il punto 2 del piano; richiesta di Emmanuel, girata da Archivista il 20 dicembre 2026): un

@@ -3,6 +3,7 @@
   --riga: 64px;
   --orig: 56px;
   --righello: 28px;
+  --battute: 46px;
   --teste: 236px;
   font-family: "Segoe UI", system-ui, sans-serif;
 }
@@ -145,6 +146,24 @@ select.campo:disabled { opacity: .55; cursor: default; }
 .corsia.originale { height: var(--orig); }
 .corsia.originale canvas { position: absolute; left: 0; top: 0; height: 100%; }
 .corsia.originale.stem { height: var(--riga); }
+.testa.battute-testa { height: var(--battute); gap: 0; color: var(--soft); font-size: 14px; }
+.testa.battute-testa span { color: var(--text); font-weight: 600; }
+.testa.battute-testa small { font-size: 12px; }
+.corsia.battute { height: var(--battute); }
+.battuta { position: absolute; top: 5px; bottom: 5px; border-radius: 6px; background: var(--card2); color: var(--text);
+  border: 1px solid var(--line); font-size: 12px; line-height: 1.25; padding: 4px 6px; overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.battuta:hover { border-color: var(--accent); }
+.battuta.scelta { background: var(--accent-bg); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent);
+  font-weight: 600; }
+.copione { position: absolute; left: 0; right: 0; bottom: 12px; display: flex; flex-direction: column;
+  align-items: center; gap: 4px; padding: 0 16px; pointer-events: none; }
+.copione p { margin: 0; max-width: 92%; text-align: center; background: rgba(0, 0, 0, .74); color: #fff;
+  border-radius: 8px; padding: 4px 12px; }
+.copione p:empty { display: none; }
+#copione-ora { font-size: 22px; font-weight: 600; }
+#copione-ora.registra { box-shadow: 0 0 0 2px #ff6b6b; }
+#copione-dopo { font-size: 15px; color: #d6d6d6; }
 .corsia.scelta { background: color-mix(in srgb, var(--accent-bg) 45%, transparent); }
 .clip { position: absolute; top: 5px; bottom: 5px; border-radius: 7px; background: var(--clip); overflow: hidden;
   cursor: grab; border: 1px solid transparent; }

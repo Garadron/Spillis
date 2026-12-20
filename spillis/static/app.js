@@ -1,7 +1,7 @@
 /* © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 
 const S = {
   p: null,              // the project (saved on disk by the server)
@@ -16,7 +16,8 @@ const S = {
   mic: null, micStream: null, micId: '', micNome: '', micVoluto: false, micFallito: null, analyser: null,
   livello: 0, livelloMax: 0, picco: -1e9, inProva: false, provaBuf: null, uscitaId: null,
   stem: null,           // the video's voice and music apart: {voci, musica: AudioBuffer, pv, pm: peaks, chiave}
-  ia: null, iaTimer: null, iaVisti: {},  // the AI jobs (download, parting), as the server last told them
+  ia: null, iaTimer: null, iaVisti: {},  // the AI jobs (downloads, parting, lines), as the server last told them
+  battuta: null,        // the chosen line: REC records just that one
   sel: null,            // selected clip id
   undo: [], saveTimer: null, nextBeat: 0, metroTimer: null, taps: [],
 };
@@ -65,7 +66,7 @@ function tracciaScelta() { return tracce().find((t) => t.id === S.p.scelta) || t
 async function carica(id) {
   stop();
   S.p = await api('GET', '/api/progetto' + (id ? '?id=' + encodeURIComponent(id) : ''));
-  S.buf = {}; S.peaks = {}; S.orig = null; S.pos = 0; S.undo = []; S.sel = null; S.stem = null;
+  S.buf = {}; S.peaks = {}; S.orig = null; S.pos = 0; S.undo = []; S.sel = null; S.stem = null; S.battuta = null;
   if (!S.p.scelta) S.p.scelta = tracce()[0] && tracce()[0].id;
   $('nome').value = S.p.nome || 'Progetto nuovo';
   $('bpm').value = S.p.bpm || 100;
@@ -77,6 +78,8 @@ async function carica(id) {
   impostaMetronomo(!!S.p.metronomo, true);
   caricaVideo();
   await caricaRiprese();
+  adottaBattute(S.p.trascrizione, false); // lines written while the page was closed
+  aggiornaRec();
   disegna();
   caricaSeparazione();
   seguiIA();
@@ -108,9 +111,9 @@ function ricorda() {
 }
 function annulla() {
   if (!S.undo.length || S.rec) return;
-  const sep = S.p.separazione; // the server's: an undo does not bring back an old one
+  const sep = S.p.separazione, tr = S.p.trascrizione; // the server's: an undo does not bring back old ones
   S.p = JSON.parse(S.undo.pop());
-  S.p.separazione = sep;
+  S.p.separazione = sep; S.p.trascrizione = tr;
   $('b-annulla').disabled = !S.undo.length;
   $('nome').value = S.p.nome;
   if (S.playing) { const t = posizione(); ferma(); S.pos = t; suona(); }
@@ -264,6 +267,7 @@ function vai(t) {
 function giro() {
   if (!S.playing) return;
   const t = posizione();
+  if (S.rec && S.rec.fine != null && t >= S.rec.fine) { fineRegistrazione(); return; } // the line is over
   const v = $('video');
   if (S.p.video && !v.paused && t < v.duration && Math.abs(v.currentTime - t) > 0.12) v.currentTime = t;
   if (t >= durata() && !S.rec) { ferma(); S.pos = durata(); }
@@ -602,15 +606,22 @@ async function registra() {
   const node = new AudioWorkletNode(ctx, 'spillis-rec');
   const sink = ctx.createGain(); sink.gain.value = 0;
   S.mic.connect(node); node.connect(sink); sink.connect(ctx.destination);
-  const countIn = $('conteggio').checked ? 4 * beat() : 0;
-  const startCtx = ctx.currentTime + 0.1 + countIn;
+  // one line: the video starts a little before it, the take keeps only the line, and stops by itself at its end
+  const bt = battuta();
+  if (bt) S.pos = Math.max(0, bt.start - PREROLL);
+  const countIn = !bt && $('conteggio').checked ? 4 * beat() : 0;
+  const t0 = ctx.currentTime + 0.1 + countIn;
+  const startCtx = bt ? t0 + (bt.start - S.pos) : t0;
   if (countIn) for (let i = 0; i < 4; i++) click(ctx.currentTime + 0.1 + i * beat(), i === 0);
-  S.rec = { node, sink, chunks: [], startCtx, startPos: S.pos, track: t.id, sr: ctx.sampleRate };
+  S.rec = { node, sink, chunks: [], startCtx, startPos: bt ? bt.start : S.pos, track: t.id, sr: ctx.sampleRate,
+    battuta: bt ? bt.id : null, fine: bt ? bt.end + 0.35 : null };
   node.port.onmessage = (ev) => { if (ev.data.t + 128 / S.rec.sr >= startCtx) S.rec.chunks.push(ev.data); };
   $('b-rec').classList.add('attivo'); $('b-rec').textContent = '■ FERMA';
-  $('dove').textContent = countIn ? 'pronti…' : 'registro su «' + t.nome + '»';
-  if (countIn) setTimeout(() => { if (S.rec) $('dove').textContent = 'registro su «' + t.nome + '»'; }, countIn * 1000 + 100);
-  await suona(startCtx);
+  const dove = bt ? 'registro la battuta su «' + t.nome + '»' : 'registro su «' + t.nome + '»';
+  $('dove').textContent = countIn || bt ? 'pronti…' : dove;
+  const attesa = countIn || (bt ? startCtx - ctx.currentTime : 0);
+  if (attesa) setTimeout(() => { if (S.rec) $('dove').textContent = dove; }, attesa * 1000 + 100);
+  await suona(t0);
 }
 function latenza() {
   const ctx = S.ctx;
@@ -626,7 +637,8 @@ async function fineRegistrazione() {
   r.node.port.onmessage = null;
   try { S.mic.disconnect(r.node); } catch (e) { /* */ }
   r.node.disconnect(); r.sink.disconnect();
-  $('b-rec').classList.remove('attivo'); $('b-rec').textContent = '● REC'; $('dove').textContent = '';
+  $('b-rec').classList.remove('attivo'); $('dove').textContent = '';
+  aggiornaRec();
   bloccaPeriferiche(false);
   $('b-prova').disabled = false;
   // keep only samples from the start of the take
@@ -653,7 +665,7 @@ async function fineRegistrazione() {
   sovrascrivi(t, clip.start, clip.start + clip.len);
   t.clip.push(clip);
   S.sel = clip.id;
-  S.pos = r.startPos;
+  S.pos = r.battuta ? Math.max(0, r.startPos - PREROLL) : r.startPos; // a line: ready to say it again
   disegna();
   try {
     const dati = wav([buffer], buffer.sampleRate);
@@ -736,9 +748,11 @@ function disegna() {
     t.clip.forEach((c) => lane.appendChild(clipEl(t, c)));
     lanes.appendChild(lane);
   });
+  disegnaBattute();
   disegnaRighello();
   disegnaOnda();
   disegnaTestina();
+  disegnaCopione(true);
 }
 function clipEl(t, c) {
   const el = document.createElement('div');
@@ -887,6 +901,7 @@ function disegnaTestina(follow) {
   const x = t * zoom();
   $('testina').style.transform = 'translateX(' + x + 'px)';
   $('tempo').textContent = fmt(t);
+  disegnaCopione();
   if (follow) {
     const sc = $('corsie');
     if (x > sc.scrollLeft + sc.clientWidth - 60 || x < sc.scrollLeft) sc.scrollLeft = Math.max(0, x - 80);
@@ -935,7 +950,8 @@ async function videoDaFile(file) {
   try {
     const r = await api('POST', '/api/video?id=' + S.p.id + '&nome=' + encodeURIComponent(file.name), file, true);
     ricorda();
-    S.p.video = r.file; S.p.video_ver = Date.now(); S.p.separazione = null; // the old voice and music went with the old video
+    S.p.video = r.file; S.p.video_ver = Date.now(); S.p.separazione = null; // the old voice, music and lines went with the old video
+    S.p.trascrizione = null; S.p.battute = []; S.p.battute_da = null; S.battuta = null; aggiornaRec();
     if (!S.p.nome || S.p.nome === 'Progetto nuovo') { S.p.nome = file.name.replace(/\.[^.]+$/, ''); $('nome').value = S.p.nome; }
     chiudiFinestra(); caricaSeparazione(); caricaVideo(); salva(true); seguiIA();
   } catch (e) { chiudiFinestra(); avviso('Non ho caricato il video: ' + esc(e.message), 'errore', 0); }
@@ -949,41 +965,53 @@ async function videoDaLink() {
     const r = await api('POST', '/api/youtube?id=' + S.p.id, { url });
     ricorda();
     S.p.video = r.file; S.p.video_ver = Date.now(); S.p.fonte = url; S.p.separazione = null;
+    S.p.trascrizione = null; S.p.battute = []; S.p.battute_da = null; S.battuta = null; aggiornaRec();
     if (!S.p.nome || S.p.nome === 'Progetto nuovo') { S.p.nome = r.titolo.slice(0, 80); $('nome').value = S.p.nome; }
     $('link').value = '';
     chiudiFinestra(); caricaSeparazione(); caricaVideo(); salva(true); seguiIA();
   } catch (e) { chiudiFinestra(); avviso(esc(e.message), 'errore', 0); }
 }
 
-/* ---------------- voice and music apart (the optional AI, on this PC) ---------------- */
+/* ---------------- the optional AI, on this PC: voice and music apart (Demucs), the lines (Whisper) ---------------- */
 const ATTIVI = ['in coda', 'diretta', 'lavoro'];
-// what the panel follows: the download first (it comes before), then this project's parting
+const IA = {
+  separa: { nome: 'Demucs', di: 'Meta', bottone: 'Separa voce e musica', si: 'Scarica e separa', titolo: 'Separare voce e musica',
+    fa: 'separa la voce del video dalla sua musica', fatto: () => !!S.p.separazione,
+    gia: 'Voce e musica sono già separate: le trovi nella timeline, sotto il righello.' },
+  battute: { nome: 'Whisper', di: 'OpenAI', bottone: 'Scrivi le battute', si: 'Scarica e scrivi', titolo: 'Scrivere le battute',
+    fa: 'ascolta il video e scrive le frasi con il loro tempo', fatto: () => !!(S.p.battute && S.p.battute.length),
+    gia: 'Le battute sono già scritte: le trovi sotto il video e nella timeline. Doppio clic su una battuta per correggerla.' },
+};
+// what the panel follows: a download first (it comes before), then this project's job
 function lavoroDi(st) {
   const l = (st && st.lavori) || [];
   return l.find((j) => j.tipo === 'installa' && ATTIVI.includes(j.stato)) ||
-    l.find((j) => j.tipo === 'separa' && j.progetto === S.p.id && ATTIVI.includes(j.stato)) || null;
+    l.find((j) => j.tipo !== 'installa' && j.progetto === S.p.id && ATTIVI.includes(j.stato)) || null;
 }
-async function separa() {
-  if (!S.p.video) return avviso('Prima carica un video: poi Spillis separa la sua voce dalla musica.');
-  if (S.p.separazione) return avviso('Voce e musica sono già separate: le trovi nella timeline, sotto il righello.');
+async function chiediIA(tipo) {
+  const x = IA[tipo];
+  if (!S.p.video) return avviso('Prima carica un video: poi Spillis ' + x.fa + '.');
+  if (x.fatto()) return avviso(x.gia);
   let st;
   try { st = await api('GET', '/api/ia?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore'); }
-  if (!st.pronta && !lavoroDi(st) && !(await permessoIA(st))) return;
-  try { st = await api('POST', '/api/ia/separa?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore', 0); }
+  if (!st.pronta[tipo] && !lavoroDi(st) && !(await permessoIA(st, tipo))) return;
+  try { st = await api('POST', '/api/ia/' + tipo + '?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore', 0); }
   mostraIA(st);
   seguiIA();
 }
 // the first time: what it is, where it works, how much it weighs, and nothing until the person says yes
-function permessoIA(st) {
+function permessoIA(st, tipo) {
+  const x = IA[tipo];
   return new Promise((res) => {
-    finestra('<h2>Separare voce e musica</h2>' +
-      '<p>Spillis usa <b>Demucs</b>, un\'IA gratuita fatta da Meta, che lavora qui sul tuo PC: il video non va su internet.</p>' +
-      '<p>La prima volta va scaricata: <b>' + esc(st.peso) + '</b>. ' +
+    finestra('<h2>' + x.titolo + '</h2>' +
+      '<p>Spillis usa <b>' + x.nome + '</b>, un\'IA gratuita fatta da ' + x.di + ', che ' + x.fa + ' qui sul tuo PC: il video non va su internet.</p>' +
+      '<p>La prima volta va scaricata: <b>' + esc(st.peso[tipo]) + '</b>. ' +
       (st.gpu ? 'Usa la tua scheda video (' + esc(st.gpu) + '), così è più veloce.'
         : 'Senza una scheda video NVIDIA lavora con il processore: ci mette di più, ma funziona.') +
       ' Poi resta sul PC e funziona anche senza internet.</p>' +
+      (tipo === 'battute' ? '<p>Se sul PC c\'è anche l\'IA che separa la voce, Whisper ascolta solo la voce: capisce meglio e sbaglia meno.</p>' : '') +
       '<p>Intanto puoi continuare a usare Spillis. Se sei in diretta con OBS, Spillis aspetta che la diretta finisca.</p>' +
-      '<div class="bottoni"><button class="b" id="ia-no">Non adesso</button><button class="b primario" id="ia-si">Scarica e separa</button></div>');
+      '<div class="bottoni"><button class="b" id="ia-no">Non adesso</button><button class="b primario" id="ia-si">' + x.si + '</button></div>');
     $('ia-si').onclick = () => { chiudiFinestra(); res(true); };
     $('ia-no').onclick = () => { chiudiFinestra(); res(false); };
     $('ia-si').focus();
@@ -998,15 +1026,20 @@ function mostraIA(st) {
     S.iaVisti[x.id] = x.stato;
     if (prima === undefined && !ATTIVI.includes(x.stato)) return; // it ended before this page was open
     const mio = x.tipo === 'installa' || x.progetto === S.p.id;
-    if (x.stato === 'errore' && mio) avviso('Non sono riuscito a separare voce e musica: ' + esc(x.errore || 'errore sconosciuto'), 'errore', 0);
-    if (x.stato === 'fatto' && x.tipo === 'separa' && x.progetto === S.p.id && st.separazione) {
-      S.p.separazione = st.separazione;
-      caricaSeparazione(true);
+    if (x.stato === 'errore' && mio) {
+      const cosa = x.tipo === 'battute' || x.parte === 'battute' ? 'scrivere le battute' : 'separare voce e musica';
+      avviso('Non sono riuscito a ' + cosa + ': ' + esc(x.errore || 'errore sconosciuto'), 'errore', 0);
+    }
+    if (x.stato !== 'fatto' || x.progetto !== S.p.id) return;
+    if (x.tipo === 'separa' && st.separazione) { S.p.separazione = st.separazione; caricaSeparazione(true); }
+    if (x.tipo === 'battute') {
+      // Whisper may have parted the voice first, to hear it better: it is there for the timeline too
+      if (st.separazione && !S.p.separazione) { S.p.separazione = st.separazione; caricaSeparazione(false); }
+      adottaBattute(st.trascrizione, true);
     }
   });
-  const j = lavoroDi(st), b = $('b-separa');
+  const j = lavoroDi(st);
   $('sep-lavoro').hidden = !j;
-  b.hidden = !!j;
   if (j) {
     $('sep-testo').textContent = j.fase || 'In coda';
     const pct = j.pct == null ? 0 : Math.max(0, Math.min(100, j.pct));
@@ -1016,9 +1049,12 @@ function mostraIA(st) {
     $('b-sep-subito').dataset.lavoro = j.id;
     $('b-sep-ferma').dataset.lavoro = j.id;
   }
-  const fatto = !!S.p.separazione;
-  b.textContent = fatto ? '✓ Voce e musica separate' : 'Separa voce e musica';
-  b.classList.toggle('fatto', fatto);
+  [['separa', 'b-separa'], ['battute', 'b-battute']].forEach(([tipo, id]) => {
+    const b = $(id), fatto = IA[tipo].fatto();
+    b.hidden = !!j;
+    b.textContent = fatto ? (tipo === 'separa' ? '✓ Voce e musica separate' : '✓ Battute scritte: ' + S.p.battute.length) : IA[tipo].bottone;
+    b.classList.toggle('fatto', fatto);
+  });
 }
 // while something is going on the panel looks every second; then it stops
 function seguiIA() {
@@ -1034,10 +1070,10 @@ function seguiIA() {
 async function iaComando(cosa) {
   const id = $(cosa === 'subito' ? 'b-sep-subito' : 'b-sep-ferma').dataset.lavoro;
   if (!id) return;
-  if (cosa === 'ferma' && !(await conferma('Fermo la separazione di voce e musica?', 'Ferma', 'Continua'))) return;
+  if (cosa === 'ferma' && !(await conferma('Fermo il lavoro dell\'IA?', 'Ferma', 'Continua'))) return;
   try { await api('POST', '/api/ia/' + cosa + '?lavoro=' + encodeURIComponent(id)); }
   catch (e) { return avviso(esc(e.message), 'errore'); }
-  if (cosa === 'ferma') avviso('Fermato. Puoi ricominciare quando vuoi da «Separa voce e musica».');
+  if (cosa === 'ferma') avviso('Fermato. Puoi ricominciare quando vuoi dal suo tasto.');
   seguiIA();
 }
 async function caricaSeparazione(appena) {
@@ -1071,6 +1107,97 @@ async function caricaSeparazione(appena) {
   applica();
 }
 function riparti() { if (S.playing && !S.rec) { const t = posizione(); ferma(); S.pos = t; suona(); } }
+
+/* ---------------- the lines: a script under the video, and REC for one line ---------------- */
+const PREROLL = 2; // seconds of the video before a line, to catch the timing
+function adottaBattute(tr, appena) {
+  if (!tr || !Array.isArray(tr.battute) || S.p.battute_da === tr.fatto) return;
+  S.p.battute = tr.battute.map((b) => ({ id: b.id, start: b.start, end: b.end, testo: b.testo }));
+  S.p.battute_da = tr.fatto;
+  S.battuta = null;
+  salva(); disegna(); mostraIA(S.ia);
+  if (!appena) return;
+  const n = S.p.battute.length;
+  avviso(n ? 'Fatto: ho scritto ' + n + (n === 1 ? ' battuta' : ' battute') + '. Le vedi sotto il video e nella timeline: tocca una battuta e REC registra solo quella. Con le frecce ← → passi alla prossima.'
+    : 'In questo video non ho sentito parole da scrivere.', '', 10000);
+}
+function battuta() { return (S.p.battute || []).find((x) => x.id === S.battuta) || null; }
+function aggiornaRec() {
+  if (S.rec) return;
+  const b = battuta();
+  $('b-rec').textContent = b ? '● REC battuta' : '● REC';
+  $('b-rec').title = b ? 'Registra solo la battuta scelta, con ' + PREROLL + ' secondi prima (R). Le frecce ← → passano alla battuta dopo o a quella prima.'
+    : 'Registra sulla traccia scelta (R)';
+}
+function scegliBattuta(id) {
+  if (S.rec) return;
+  S.battuta = id;
+  const b = battuta();
+  if (b) vai(Math.max(0, b.start - PREROLL));
+  aggiornaRec(); disegnaBattute(); disegnaCopione(true);
+}
+// ← →: the line after or before the chosen one; with none chosen, the one after or before the playhead
+function battutaVicina(dir) {
+  const list = S.p.battute || [];
+  if (!list.length || S.rec) return;
+  const b = battuta(), t = posizione();
+  let i;
+  if (b) i = list.indexOf(b) + dir;
+  else if (dir > 0) i = list.findIndex((x) => x.start > t + 0.05);
+  else i = list.map((x) => x.start < t - 0.05).lastIndexOf(true);
+  if (i >= 0 && i < list.length) scegliBattuta(list[i].id);
+}
+function correggiBattuta(id) {
+  const b = (S.p.battute || []).find((x) => x.id === id);
+  if (!b || S.rec) return;
+  finestra('<h2>Correggi la battuta</h2><input id="bt-testo" class="campo" spellcheck="true" aria-label="Il testo della battuta">' +
+    '<div class="bottoni"><button class="b" id="bt-no">Lascia com\'era</button><button class="b primario" id="bt-si">Salva</button></div>');
+  const inp = $('bt-testo');
+  inp.value = b.testo; inp.focus(); inp.select();
+  const fatto = () => {
+    const t = inp.value.trim();
+    chiudiFinestra();
+    if (!t || t === b.testo) return;
+    ricorda(); b.testo = t; salva(); disegnaBattute(); disegnaCopione(true);
+  };
+  $('bt-si').onclick = fatto;
+  $('bt-no').onclick = chiudiFinestra;
+  inp.onkeydown = (e) => { if (e.key === 'Enter') fatto(); };
+}
+function disegnaBattute() {
+  const list = S.p.battute || [], lane = $('corsia-battute');
+  $('teste-battute').hidden = lane.hidden = !list.length;
+  lane.innerHTML = '';
+  lane.onpointerdown = (e) => { if (e.target === lane) { scegliBattuta(null); vai(xToT(e)); } };
+  list.forEach((b) => {
+    const el = document.createElement('div');
+    el.className = 'battuta' + (b.id === S.battuta ? ' scelta' : '');
+    el.dataset.id = b.id;
+    el.style.left = (b.start * zoom()) + 'px';
+    el.style.width = Math.max(8, (b.end - b.start) * zoom()) + 'px';
+    el.textContent = b.testo;
+    el.title = b.testo + '\nTocca per sceglierla, doppio clic per correggerla.';
+    el.onpointerdown = (e) => { e.stopPropagation(); if (S.battuta !== b.id) scegliBattuta(b.id); };
+    el.ondblclick = () => correggiBattuta(b.id);
+    lane.appendChild(el);
+  });
+}
+// the script over the video: the line being said, and the next one
+function disegnaCopione(forza) {
+  const list = S.p && S.p.battute;
+  const box = $('copione');
+  if (!list || !list.length) { box.hidden = true; return; }
+  const t = posizione();
+  const ora = list.find((b) => t >= b.start - 0.15 && t < b.end + 0.15);
+  const dopo = list.find((b) => b.start > t + 0.15 && (!ora || b.start >= ora.end) && b.start - t < 6);
+  const chiave = (ora ? ora.id : '') + '|' + (dopo ? dopo.id : '') + '|' + !!(S.rec && S.rec.battuta);
+  if (!forza && box.dataset.chiave === chiave) return;
+  box.dataset.chiave = chiave;
+  box.hidden = !ora && !dopo;
+  $('copione-ora').textContent = ora ? ora.testo : '';
+  $('copione-ora').classList.toggle('registra', !!(ora && S.rec && S.rec.battuta === ora.id));
+  $('copione-dopo').textContent = dopo ? (ora ? 'poi: ' : 'tra poco: ') + dopo.testo : '';
+}
 
 /* ---------------- export ---------------- */
 function wav(channels, sr) {
@@ -1205,6 +1332,7 @@ function tema(t) {
 const PASSI = [
   { el: 'r-video', v: '0.1.0', t: 'Il video', d: 'Scegli un video dal PC oppure incolla un link di YouTube e tocca «Scarica». Il cursore regola quanto si sente l\'audio del video.' },
   { el: 'b-separa', v: '0.4.0', t: 'Voce e musica', d: 'Tocca qui e Spillis separa la voce del video dalla sua musica, con un\'IA che lavora sul tuo PC. Poi nella timeline trovi «Voci originali» e «Musica»: con M togli la voce e resta la base.' },
+  { el: 'b-battute', v: '0.5.0', t: 'Le battute', d: 'Tocca qui e Spillis scrive le frasi del video con il loro tempo, con un\'IA che lavora sul tuo PC. Le leggi sotto il video come un copione. Tocca una battuta nella timeline: REC registra solo quella, con due secondi prima per prendere il tempo, e si ferma da solo quando la battuta finisce. Con le frecce ← → passi alla battuta dopo o a quella prima; con il doppio clic la correggi.' },
   { el: 'r-mic', v: '0.3.0', t: 'Microfono e cuffie', d: 'Scegli dai menu il microfono e le cuffie: Spillis se li ricorda, anche quando li stacchi e li ricolleghi. Mentre parli la barra si muove; se diventa rossa sei troppo forte.' },
   { el: 'b-prova', v: '0.3.0', t: 'La prova', d: 'Prima di registrare tocca qui: parli per 3 secondi e poi ti riascolti nelle cuffie. Spillis ti dice se ti sente bene.' },
   { el: 'r-metronomo', v: '0.1.0', t: 'Il metronomo', d: 'Più lento con −, più veloce con +. Acceso, batte il tempo mentre suoni e registri. «Batti il tempo»: toccalo 4 volte a ritmo.' },
@@ -1287,7 +1415,8 @@ function collega() {
   $('conteggio').onchange = (e) => { S.p.conteggio = e.target.checked; salva(); };
   $('nome').onchange = () => { ricorda(); S.p.nome = $('nome').value.trim() || 'Progetto nuovo'; salva(); };
   $('righello').onpointerdown = (e) => vai(xToT(e));
-  $('b-separa').onclick = separa;
+  $('b-separa').onclick = () => chiediIA('separa');
+  $('b-battute').onclick = () => chiediIA('battute');
   $('b-sep-subito').onclick = () => iaComando('subito');
   $('b-sep-ferma').onclick = () => iaComando('ferma');
   $('velo').onclick = (e) => { if (e.target === $('velo') && !$('finestra').querySelector('.ruota')) chiudiFinestra(); };
@@ -1305,6 +1434,8 @@ function collega() {
     else if (e.key === 'Escape') { stop(); disegnaTestina(); }
     else if (e.key === 'Home') vai(0);
     else if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel) togliClip(S.sel);
+    else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && !e.target.matches('input[type=range]') &&
+             S.p && (S.p.battute || []).length) { e.preventDefault(); battutaVicina(e.key === 'ArrowRight' ? 1 : -1); }
   });
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', (m) => { if (!localStorage.getItem('spillis-tema')) tema(m.matches ? 'giorno' : 'notte'); });
   addEventListener('resize', () => { if (passo < 0) disegna(); });

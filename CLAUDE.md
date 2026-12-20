@@ -30,11 +30,16 @@ data, è in [docs/IDEA.md](docs/IDEA.md). Si parla e si scrive in italiano sempl
   `/api/ping` e si ricarica da sola se non si sta facendo niente, altrimenti mostra «Riavvia adesso».
 - Il server risponde solo alla pagina di Spillis (`Host` e `Origin` controllati).
 - L'IA facoltativa (`spillis/ia.py`): una coda di lavori pesanti, uno alla volta, a bassa priorità, scritta in
-  `dati/lavori.json`. Il primo lavoro scarica l'IA in `dati/ia` (un Python suo con PyTorch 2.7.1, cu128 con una scheda
-  NVIDIA, e Demucs 4.0.1; i modelli in `dati/ia/modelli`), solo dopo il sì nella pagina. `spillis/ia_lavoro.py` fa il
+  `dati/lavori.json`. Il primo lavoro di ogni parte (`separa`: Demucs 4.0.1; `battute`: openai-whisper 20250625)
+  scarica quello che manca in `dati/ia` (un Python suo con PyTorch 2.7.1, cu128 con una scheda NVIDIA; i modelli in
+  `dati/ia/modelli`; `separa.json` e `battute.json` dicono che una parte è pronta), solo dopo il sì nella pagina. `spillis/ia_lavoro.py` fa il
   lavoro dentro quel Python e risponde a righe JSON. La separazione usa il modello per la voce di htdemucs_ft
   (`04573f0d`); la musica è l'originale meno la voce. Il risultato è in `separazione/` e `separazione.json` del
   progetto, legato alla firma del video: la pagina non lo scrive mai.
+- Le battute: Whisper (`turbo` con una scheda NVIDIA, `small` con il processore) ascolta la voce separata (se Demucs
+  c'è, prima separa) e scrive `battute.json` del progetto, che la pagina riceve come `trascrizione`. La pagina le copia
+  nelle sue `battute` (correggibili; `battute_da` dice da quale trascrizione vengono) e non le riscrive finché non ne
+  arriva una nuova. «REC battuta» parte 2 secondi prima della battuta e si ferma 0,35 secondi dopo la sua fine.
 - **Le dirette**: un lavoro non parte (e si ferma, per riprendere dopo) se OBS è aperto e il suo registro più recente
   dice «Streaming Start» dopo l'ultimo «Streaming Stop». Vale per tutti, senza account né password. «Fallo adesso lo
   stesso» lo fa partire comunque.

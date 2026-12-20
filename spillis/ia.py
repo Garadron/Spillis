@@ -1,10 +1,10 @@
 # © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md.
-"""The optional AI of Spillis, all on this PC: Demucs parts the voice of a video from its music.
+"""The optional AI of Spillis, all on this PC: Demucs parts the voice of a video from its music, Whisper writes its lines.
 
 Nothing is downloaded until the person says yes in the page, after reading what it is for and how much it weighs. It
-all goes in one folder (dati/ia: a Python of its own with PyTorch and Demucs, and the model), so it goes away in one go.
-The jobs run one at a time, at low priority, and wait while OBS is streaming: a live comes first. They are written down
-(dati/lavori.json), so a new version of Spillis, or a restart of the PC, picks them up again.
+all goes in one folder (dati/ia: a Python of its own with PyTorch, Demucs and Whisper, and their models), so it goes away
+in one go. The jobs run one at a time, at low priority, and wait while OBS is streaming: a live comes first. They are
+written down (dati/lavori.json), so a new version of Spillis, or a restart of the PC, picks them up again.
 """
 import json
 import os
@@ -22,9 +22,12 @@ NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 LOW = 0x00000040 if os.name == 'nt' else 0          # IDLE_PRIORITY_CLASS: «bassa» in Task Manager
 TORCH = '2.7.1'                                      # cu128 also runs the newest NVIDIA cards
 DEMUCS = '4.0.1'
+WHISPER = '20250625'
 FINTA = os.environ.get('SPILLIS_IA_FINTA') == '1'    # the automatic test: the same jobs, without downloading any AI
 PAUSA = float(os.environ.get('SPILLIS_IA_ATTESA') or 20)  # seconds between two looks at OBS while a job waits
 ACTIVE = ('in coda', 'diretta', 'lavoro')
+PARTS = ('separa', 'battute')                        # what can be installed: Demucs, Whisper
+NEEDS = {'separa': 'separa', 'battute': 'battute'}   # the job and the part of the AI it needs
 
 
 class Stopped(Exception):
@@ -88,14 +91,23 @@ def nvidia():
     return _GPU[0]
 
 
-def peso(gpu):
-    if gpu:
-        return 'circa 3,4 GB da scaricare (5,8 GB sul disco)'
-    return 'circa 300 MB da scaricare (1 GB sul disco)'
+def whisper_model(gpu):
+    """With a graphics card the big and fast «turbo»; on the processor alone the small one, which keeps up."""
+    return 'turbo' if gpu else 'small'
+
+
+def peso(parte, gpu, base):
+    """What the download weighs: (download, on disk) in GB. base: PyTorch is already there."""
+    torch = (0, 0) if base else ((3.4, 5.6) if gpu else (0.3, 0.9))
+    own = {'separa': (0.1, 0.2), 'battute': ((1.7, 1.8) if gpu else (0.5, 0.6))}[parte]
+    down, disk = torch[0] + own[0], torch[1] + own[1]
+    return f'circa {misura(down * 1e9)} da scaricare ({misura(disk * 1e9)} sul disco)'
 
 
 def misura(n):
-    return f'{n / 1e9:.1f} GB'.replace('.', ',') if n >= 1e9 else f'{max(1, round(n / 1e6))} MB'
+    if n >= 1e9:
+        return f'{n / 1e9:.1f} GB'.replace('.', ',')
+    return f'{round(n / 1e8) * 100} MB' if n >= 1e8 else f'{max(1, round(n / 1e6))} MB'
 
 
 def firma_video(path):
@@ -120,14 +132,13 @@ def kill_tree(p):
 
 
 class Lavori:
-    """The queue of heavy jobs: download the AI, part a video's voice from its music."""
+    """The queue of heavy jobs: download a part of the AI, part a video's voice from its music, write its lines."""
 
     def __init__(self, data, projects, ffmpeg, read_json, write_json):
         self.dir = os.path.join(data, 'ia')
         self.venv = os.path.join(self.dir, 'venv')
         self.py = os.path.join(self.venv, 'Scripts', 'python.exe') if os.name == 'nt' else \
             os.path.join(self.venv, 'bin', 'python')
-        self.ready_file = os.path.join(self.dir, 'separa.json')  # written once Demucs is installed and tested
         self.file = os.path.join(data, 'lavori.json')
         self.projects, self.ffmpeg = projects, ffmpeg
         self.read_json, self.write_json = read_json, write_json
@@ -144,41 +155,57 @@ class Lavori:
         threading.Thread(target=self._loop, daemon=True).start()
 
     # ---- what the page sees
-    def pronta(self):
-        return os.path.exists(self.ready_file) and (FINTA or os.path.exists(self.py))
+    def ready_file(self, parte):
+        return os.path.join(self.dir, parte + '.json')  # written once that part is installed and tested
 
-    def separazione(self, pid, p=None):
-        """The parted voice and music of this project's video; None if there are none, or they belong to an old one."""
+    def pronta(self, parte='separa'):
+        return os.path.exists(self.ready_file(parte)) and (FINTA or os.path.exists(self.py))
+
+    def _result(self, pid, name, files, p=None):
+        """A job's result for this project's video; None if there is none, or it belongs to an old video."""
         d = os.path.join(self.projects, pid)
         p = p or self.read_json(os.path.join(d, 'progetto.json'), {})
-        sep = self.read_json(os.path.join(d, 'separazione.json'), None)
-        if not sep or not p.get('video') or sep.get('video') != p['video']:
+        r = self.read_json(os.path.join(d, name), None)
+        if not isinstance(r, dict) or not p.get('video') or r.get('video') != p['video']:
             return None
-        if sep.get('firma') != firma_video(os.path.join(d, p['video'])):
+        if r.get('firma') != firma_video(os.path.join(d, p['video'])):
             return None
-        if not all(os.path.exists(os.path.join(d, 'separazione', sep.get(k) or '-')) for k in ('voci', 'musica')):
+        if not all(os.path.exists(os.path.join(d, 'separazione', r.get(k) or '-')) for k in files):
             return None
-        return sep
+        return r
+
+    def separazione(self, pid, p=None):
+        return self._result(pid, 'separazione.json', ('voci', 'musica'), p)
+
+    def battute(self, pid, p=None):
+        return self._result(pid, 'battute.json', (), p)
 
     def stato(self, pid=None):
         gpu = nvidia()
+        base = FINTA or os.path.isdir(os.path.join(self.venv, 'Lib', 'site-packages', 'torch'))
         with self.lock:
             jobs = [dict(j) for j in self.jobs if j['tipo'] == 'installa' or (pid and j.get('progetto') == pid)]
-        out = {'pronta': self.pronta(), 'gpu': gpu, 'peso': peso(gpu), 'lavori': jobs}
+        out = {'pronta': {x: self.pronta(x) for x in PARTS}, 'gpu': gpu,
+               'peso': {x: peso(x, gpu, base) for x in PARTS}, 'lavori': jobs}
         if pid:
             out['separazione'] = self.separazione(pid)
+            out['trascrizione'] = self.battute(pid)
         return out
 
     # ---- what the page asks
-    def chiedi(self, pid):
-        """Part this project's voice and music; the download of the AI comes first if it is not there yet."""
+    def chiedi(self, pid, tipo='separa'):
+        """A job for this project; the download of the part of the AI it needs comes first, if it is not there yet."""
+        if tipo not in NEEDS:
+            raise ValueError('lavoro sconosciuto')
+        parte = NEEDS[tipo]
         with self.lock:
             for j in self.jobs:
-                if j['tipo'] == 'separa' and j.get('progetto') == pid and j['stato'] in ACTIVE:
+                if j['tipo'] == tipo and j.get('progetto') == pid and j['stato'] in ACTIVE:
                     return j
-            if not self.pronta() and not any(j['tipo'] == 'installa' and j['stato'] in ACTIVE for j in self.jobs):
-                self._new('installa', None)
-            j = self._new('separa', pid)
+            if not self.pronta(parte) and not any(j['tipo'] == 'installa' and j.get('parte', 'separa') == parte
+                                                  and j['stato'] in ACTIVE for j in self.jobs):
+                self._new('installa', None, parte=parte)
+            j = self._new(tipo, pid)
             self._save()
         self.wake.set()
         return j
@@ -196,35 +223,39 @@ class Lavori:
         self.wake.set()
 
     def ferma(self, jid):
-        """«Ferma»: the job goes. Stopping the download also stops what was waiting for it."""
+        """«Ferma»: the job goes. Stopping a download also stops what was waiting for it."""
         with self.lock:
             j = self._find(jid)
             if not j:
                 raise ValueError('lavoro non trovato')
-            todo = [j] + ([x for x in self.jobs if x['tipo'] == 'separa' and x['stato'] in ACTIVE]
-                          if j['tipo'] == 'installa' else [])
+            todo = [j]
+            if j['tipo'] == 'installa':
+                todo += [x for x in self.jobs if x['stato'] in ACTIVE and x['tipo'] != 'installa'
+                         and NEEDS[x['tipo']] == j.get('parte', 'separa')]
             for x in todo:
                 if x['stato'] in ACTIVE:
-                    x.update(stato='fermato', fase='Fermato', pct=None, fermato=True)
+                    x.update(stato='fermato', fase='Fermato', pct=None, fermato=True, finito=time.time())
             if self.current in todo and self.proc:
                 kill_tree(self.proc)
             self._save()
         self.wake.set()
 
     def dimentica(self, pid):
-        """A new video in the project: its old voice and music go, and so does a parting still to do."""
+        """A new video in the project: the old voice, music and lines go, and so does a job still to do on it."""
         with self.lock:
             for x in self.jobs:
-                if x['tipo'] == 'separa' and x.get('progetto') == pid and x['stato'] in ACTIVE:
-                    x.update(stato='fermato', fase='Fermato: è arrivato un video nuovo', pct=None, fermato=True)
+                if x.get('progetto') == pid and x['stato'] in ACTIVE:
+                    x.update(stato='fermato', fase='Fermato: è arrivato un video nuovo', pct=None, fermato=True,
+                             finito=time.time())
                     if self.current is x and self.proc:
                         kill_tree(self.proc)
             self._save()
         d = os.path.join(self.projects, pid)
-        try:
-            os.remove(os.path.join(d, 'separazione.json'))
-        except OSError:
-            pass
+        for name in ('separazione.json', 'battute.json'):
+            try:
+                os.remove(os.path.join(d, name))
+            except OSError:
+                pass
         shutil.rmtree(os.path.join(d, 'separazione'), ignore_errors=True)
 
     def cedi(self):
@@ -236,14 +267,10 @@ class Lavori:
         self.wake.set()
         return True
 
-    def occupato(self):
-        with self.lock:
-            return self.current is not None
-
     # ---- inside
-    def _new(self, tipo, pid):
+    def _new(self, tipo, pid, **extra):
         j = {'id': uuid.uuid4().hex[:10], 'tipo': tipo, 'progetto': pid, 'stato': 'in coda', 'fase': 'In coda',
-             'pct': None, 'subito': False, 'errore': None, 'creato': time.time()}
+             'pct': None, 'subito': False, 'errore': None, 'creato': time.time(), **extra}
         self.jobs.append(j)
         return j
 
@@ -290,7 +317,7 @@ class Lavori:
                 self.current = job
                 self._set(job, stato='lavoro', fase='Comincio', pct=0, errore=None)
             try:
-                (self._install if job['tipo'] == 'installa' else self._separate)(job)
+                {'installa': self._install, 'separa': self._separate, 'battute': self._lines}[job['tipo']](job)
                 self._set(job, stato='fatto', fase='Fatto', pct=100)
             except Stopped as e:
                 if str(e) == 'diretta':
@@ -298,10 +325,11 @@ class Lavori:
                               fase='È cominciata una diretta: mi sono fermato, riprendo da solo quando finisce.')
             except Exception as e:  # noqa: BLE001 - shown in the page, in plain words
                 self._set(job, stato='errore', pct=None, errore=str(e)[:400], fase='Non è andato')
-                if job['tipo'] == 'installa':  # what was waiting for the AI cannot go on without it
+                if job['tipo'] == 'installa':  # what was waiting for this part of the AI cannot go on without it
                     with self.lock:
                         for x in self.jobs:
-                            if x['tipo'] == 'separa' and x['stato'] in ('in coda', 'diretta'):
+                            if (x['tipo'] != 'installa' and x['stato'] in ('in coda', 'diretta')
+                                    and NEEDS[x['tipo']] == job.get('parte', 'separa')):
                                 self._set(x, stato='errore', pct=None, fase='Non è andato',
                                           errore='L\'IA non si è scaricata: ' + str(e)[:300])
             finally:
@@ -389,17 +417,18 @@ class Lavori:
         return read
 
     def _install(self, job):
+        parte = job.get('parte', 'separa')
         gpu = nvidia()
         if FINTA:
             for i, fase in enumerate(('Preparo lo spazio per l\'IA', 'Scarico PyTorch, il motore dell\'IA',
-                                      'Scarico Demucs', 'Scarico il modello che separa la voce',
-                                      'Provo che tutto funzioni')):
+                                      'Scarico ' + ('Demucs' if parte == 'separa' else 'Whisper'),
+                                      'Scarico il modello', 'Provo che tutto funzioni')):
                 self._set(job, fase=fase, pct=i * 20)
                 time.sleep(0.25)
                 if job.get('fermato'):
                     raise Stopped('fermato')
             os.makedirs(self.dir, exist_ok=True)
-            self.write_json(self.ready_file, {'finta': True, 'data': time.strftime('%Y-%m-%d %H:%M')})
+            self.write_json(self.ready_file(parte), {'finta': True, 'data': time.strftime('%Y-%m-%d %H:%M')})
             return
         if not os.path.exists(self.py):
             self._set(job, fase='Preparo lo spazio per l\'IA', pct=1)
@@ -409,19 +438,28 @@ class Lavori:
         index = 'https://download.pytorch.org/whl/' + ('cu128' if gpu else 'cpu')
         self._set(job, fase='Scarico PyTorch, il motore dell\'IA', pct=2)
         self._run(job, pip + [f'torch=={TORCH}', f'torchaudio=={TORCH}', '--index-url', index],
-                  self._pip_progress(job, 2, 86, 'PyTorch, il motore dell\'IA'))
-        self._set(job, fase='Scarico Demucs', pct=86)
-        self._run(job, pip + [f'demucs=={DEMUCS}'], self._pip_progress(job, 86, 92, 'Demucs'))
-        self._set(job, fase='Scarico il modello che separa la voce', pct=92)
-        self._run(job, [self.py, '-I', WORKER, 'modello'],
-                  self._worker_progress(job, 92, 98, 'Scarico il modello che separa la voce'))
-        self._set(job, fase='Provo che tutto funzioni', pct=98)
+                  self._pip_progress(job, 2, 60, 'PyTorch, il motore dell\'IA'))
         info = {}
-        self._run(job, [self.py, '-I', WORKER, 'prova'], self._worker_progress(job, 98, 99, 'Provo che tutto funzioni', info))
-        self.write_json(self.ready_file, {'demucs': DEMUCS, 'torch': TORCH, 'gpu': gpu, **info,
-                                          'data': time.strftime('%Y-%m-%d %H:%M')})
+        if parte == 'separa':
+            self._set(job, fase='Scarico Demucs', pct=60)
+            self._run(job, pip + [f'demucs=={DEMUCS}'], self._pip_progress(job, 60, 70, 'Demucs'))
+            self._set(job, fase='Scarico il modello che separa la voce', pct=70)
+            self._run(job, [self.py, '-I', WORKER, 'modello'],
+                      self._worker_progress(job, 70, 95, 'Scarico il modello che separa la voce'))
+            self._set(job, fase='Provo che tutto funzioni', pct=95)
+            self._run(job, [self.py, '-I', WORKER, 'prova'],
+                      self._worker_progress(job, 95, 99, 'Provo che tutto funzioni', info))
+            info.update(demucs=DEMUCS)
+        else:
+            self._set(job, fase='Scarico Whisper', pct=60)
+            self._run(job, pip + [f'openai-whisper=={WHISPER}'], self._pip_progress(job, 60, 66, 'Whisper'))
+            self._set(job, fase='Scarico il modello che ascolta le parole', pct=66)
+            self._run(job, [self.py, '-I', WORKER, 'prova-battute', whisper_model(gpu)],
+                      self._worker_progress(job, 66, 99, 'Scarico il modello che ascolta le parole', info))
+        self.write_json(self.ready_file(parte), {'torch': TORCH, 'gpu': gpu, **info,
+                                                 'data': time.strftime('%Y-%m-%d %H:%M')})
 
-    def _separate(self, job):
+    def _video(self, job):
         pid = job['progetto']
         d = os.path.join(self.projects, pid)
         p = self.read_json(os.path.join(d, 'progetto.json'), {})
@@ -431,22 +469,33 @@ class Lavori:
         firma = firma_video(video)
         if not firma:
             raise RuntimeError('Il video non c\'è più: caricalo di nuovo.')
-        if not self.pronta():
+        return pid, d, p, video, firma
+
+    def _audio(self, job, src, raw, args):
+        """The sound of src as raw float32 (args: channels and rate), through ffmpeg."""
+        self._run(job, [self.ffmpeg, '-y', '-hide_banner', '-loglevel', 'error', '-i', src, '-vn', *args, '-f', 'f32le',
+                        raw])
+        if not os.path.exists(raw) or os.path.getsize(raw) < 4000:
+            raise RuntimeError('Questo video non ha audio.')
+
+    def _separate(self, job, lo=0.0, hi=100.0):
+        pid, d, p, video, firma = self._video(job)
+        if not self.pronta('separa'):
             raise RuntimeError('L\'IA non è ancora pronta: tocca di nuovo «Separa voce e musica».')
+
+        def at(x):
+            return lo + (hi - lo) * x / 100
         out = os.path.join(d, 'separazione')
         os.makedirs(out, exist_ok=True)
         raw = os.path.join(out, 'audio.f32')
-        self._set(job, fase='Preparo l\'audio del video', pct=2)
+        self._set(job, fase='Preparo l\'audio del video', pct=at(2))
         try:
-            self._run(job, [self.ffmpeg, '-y', '-hide_banner', '-loglevel', 'error', '-i', video, '-vn', '-ac', '2',
-                            '-ar', '44100', '-f', 'f32le', raw])
-            if not os.path.exists(raw) or os.path.getsize(raw) < 44100 * 8 // 5:
-                raise RuntimeError('Questo video non ha audio da separare.')
+            self._audio(job, video, raw, ['-ac', '2', '-ar', '44100'])
             info = {}
             cmd = [sys.executable, '-I', WORKER, 'finta', raw, out] if FINTA else \
                 [self.py, '-I', WORKER, 'separa', raw, out]
-            self._set(job, fase='Separo la voce dalla musica', pct=5)
-            self._run(job, cmd, self._worker_progress(job, 5, 99, 'Separo la voce dalla musica', info))
+            self._set(job, fase='Separo la voce dalla musica', pct=at(5))
+            self._run(job, cmd, self._worker_progress(job, at(5), at(99), 'Separo la voce dalla musica', info))
         finally:
             try:
                 os.remove(raw)
@@ -457,3 +506,47 @@ class Lavori:
         self.write_json(os.path.join(d, 'separazione.json'),
                         {'video': p['video'], 'firma': firma, 'voci': 'voci.wav', 'musica': 'musica.wav',
                          'fatto': time.strftime('%Y-%m-%d %H:%M:%S'), **info})
+
+    def _lines(self, job):
+        """The lines of the video, written by Whisper. If Demucs is on the PC, Whisper hears the voice alone: it
+        understands it much better than over the music, and makes nothing up when the music plays alone."""
+        pid, d, p, video, firma = self._video(job)
+        if not self.pronta('battute'):
+            raise RuntimeError('L\'IA non è ancora pronta: tocca di nuovo «Scrivi le battute».')
+        lo = 0.0
+        if not self.separazione(pid, p) and self.pronta('separa'):
+            try:
+                self._separate(job, 0, 40)
+                lo = 40.0
+            except Stopped:
+                raise
+            except Exception:  # noqa: BLE001 - then Whisper hears the whole sound: still fine
+                pass
+        sep = self.separazione(pid, p)
+        src = os.path.join(d, 'separazione', sep['voci']) if sep else video
+        raw, out = os.path.join(d, 'battute.f32'), os.path.join(d, 'battute.tmp.json')
+        self._set(job, fase='Preparo la voce' if sep else 'Preparo l\'audio del video', pct=lo + 2)
+        model = whisper_model(nvidia())
+        try:
+            self._audio(job, src, raw, ['-ac', '1', '-ar', '16000'])
+            info = {}
+            cmd = [sys.executable, '-I', WORKER, 'finte-battute', raw, out] if FINTA else \
+                [self.py, '-I', WORKER, 'battute', raw, out, model]
+            fase = 'Ascolto e scrivo le battute'
+            self._set(job, fase=fase, pct=lo + 5)
+            self._run(job, cmd, self._worker_progress(job, lo + 5, 99, fase, info))
+            got = self.read_json(out, None)
+        finally:
+            for f in (raw, out):
+                try:
+                    os.remove(f)
+                except OSError:
+                    pass
+        if job.get('fermato'):
+            raise Stopped('fermato')
+        if not isinstance(got, dict) or not isinstance(got.get('battute'), list):
+            raise RuntimeError('Whisper non ha scritto niente.')
+        self.write_json(os.path.join(d, 'battute.json'),
+                        {'video': p['video'], 'firma': firma, 'fonte': 'voci' if sep else 'video',
+                         'lingua': got.get('lingua'), 'modello': info.get('modello', model),
+                         'fatto': time.strftime('%Y-%m-%d %H:%M:%S'), 'battute': got['battute']})

@@ -40,7 +40,8 @@ indirizzo del dominio, per esempio `spillis@garadron.it`, invece che dal Gmail �
    nella v0.3.0.
 2. ✅ **Voce e musica separate** (Demucs, sul PC, a bassa priorità, mai durante una live: Spillis guarda il registro di
    OBS). Il permesso prima di scaricare, la barra, «Ferma», «Fallo adesso lo stesso». Fatto nella v0.4.0.
-3. Le battute scritte sotto il video (Whisper, come Pog Studio e Pog Forge), da scegliere e registrare una alla volta.
+3. ✅ **Le battute scritte** sotto il video (Whisper, come Pog Studio e Pog Forge), da scegliere e registrare una alla
+   volta: il copione sotto il video, la corsia «Battute», «REC battuta» che si ferma da solo. Fatto nella v0.5.0.
 4. **Spillis online** su `spillis.garadron.it` (Cloudflare, gratis: Workers, Durable Objects per le stanze, D1 per gli
    account, R2 per le riprese). Il programma sul PC resta, e si collega alle stanze. Cantare tutti nello stesso istante
    su internet non viene bene (il ritardo della rete): ognuno registra la sua parte a turno sulla stessa base, e la

@@ -1,7 +1,7 @@
 # © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md.
 """Spillis: the local server. Serves the page, keeps every project on disk (video, recorded takes, state),
-downloads YouTube links with yt-dlp, parts a video's voice from its music with the optional AI (ia.py) and exports
-the final video with ffmpeg.
+downloads YouTube links with yt-dlp, parts a video's voice from its music and writes its lines with the optional AI
+(ia.py: Demucs and Whisper) and exports the final video with ffmpeg.
 
     pythonw -I spillis\\server.py          # starts (or reuses) the server and opens the Spillis window
     python  -I spillis\\server.py --no-window
@@ -24,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves this folder out of the path
-import ia  # noqa: E402  (the optional AI: Demucs)
+import ia  # noqa: E402  (the optional AI: Demucs and Whisper)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC = os.path.join(ROOT, 'spillis', 'static')
@@ -33,7 +33,7 @@ PROJECTS = os.path.join(DATA, 'progetti')
 EXPORTS = os.path.join(DATA, 'esportati')
 STATE = os.path.join(DATA, 'spillis.json')
 PORT = int(os.environ.get('SPILLIS_PORTA') or 8740)
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 SAFE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
@@ -350,7 +350,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not p:
                     p = new_project()
                 update_state(ultimo=p['id'])
-                p['separazione'] = LAVORI.separazione(p['id'], p)  # the server's own: the page never writes it
+                p['separazione'] = LAVORI.separazione(p['id'], p)  # the server's own: the page never writes them
+                p['trascrizione'] = LAVORI.battute(p['id'], p)
                 return self.send_json(p)
             if u.path == '/api/ia':
                 pid = q.get('id')
@@ -404,7 +405,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise ValueError('progetto non valido')
                 data['id'] = q['id']
-                data.pop('separazione', None)  # written by the AI job, not by the page
+                data.pop('separazione', None)  # written by the AI jobs, not by the page
+                data.pop('trascrizione', None)
                 write_json(os.path.join(d, 'progetto.json'), data)
                 return self.send_json({'ok': True})
             if u.path == '/api/ripresa':
@@ -454,11 +456,11 @@ class Handler(BaseHTTPRequestHandler):
                 LAVORI.ferma(q.get('lavoro', ''))
                 return self.send_json({'ok': True})
             d = project_dir(q.get('id'))
-            if u.path == '/api/ia/separa':
+            if u.path in ('/api/ia/separa', '/api/ia/battute'):
                 p = read_json(os.path.join(d, 'progetto.json'), {})
                 if not p.get('video') or not os.path.exists(os.path.join(d, p['video'])):
-                    raise ValueError('Prima carica un video: poi Spillis separa la sua voce dalla musica.')
-                LAVORI.chiedi(q['id'])
+                    raise ValueError('Prima carica un video.')
+                LAVORI.chiedi(q['id'], u.path.rsplit('/', 1)[1])
                 return self.send_json(LAVORI.stato(q['id']))
             if u.path == '/api/video':
                 ext = os.path.splitext(q.get('nome', 'video.mp4'))[1].lower()

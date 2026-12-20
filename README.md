@@ -8,6 +8,8 @@ Doppiare e cantare sopra i video, a più tracce: un po' Cubase, un po' Premiere,
   «registra 3 secondi e riascolta» dice se ti sente bene.
 - «Separa voce e musica»: un'IA gratuita (Demucs) che lavora sul PC toglie la voce dal video e lascia la base. Si
   scarica la prima volta, solo se dici di sì; mentre OBS è in diretta aspetta.
+- «Scrivi le battute»: un'altra IA gratuita sul PC (Whisper) scrive le frasi del video con il loro tempo. Le leggi sotto
+  il video come un copione; tocchi una battuta e «REC battuta» registra solo quella, e si ferma da solo.
 - Il metronomo con i battiti al minuto, il conto prima di registrare.
 - «Esporta il video»: il video con le vostre voci, pronto per i social.
 

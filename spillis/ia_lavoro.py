@@ -6,6 +6,9 @@ and says how it is going in JSON lines on stdout: {"pct": 42.5} while it works, 
     python -I ia_lavoro.py prova                      # 3 seconds of noise through it: does everything work?
     python -I ia_lavoro.py separa <audio.f32> <dir>   # 44.1 kHz stereo float32 in; voci.wav and musica.wav out
     python -I ia_lavoro.py finta <audio.f32> <dir>    # the same two files without any AI (the automatic test)
+    python -I ia_lavoro.py prova-battute <model>      # downloads Whisper's model and tries it
+    python -I ia_lavoro.py battute <audio.f32> <out.json> <model>   # 16 kHz mono float32 in; the lines out
+    python -I ia_lavoro.py finte-battute <audio.f32> <out.json>     # three lines without any AI (the test)
 """
 import json
 import os
@@ -224,6 +227,109 @@ def prova():
                'modello': name, 'torch': torch.__version__, 'secondi': round(time.monotonic() - t0, 1)})
 
 
+# ---- the lines (Whisper)
+# what Whisper writes when it hears music or silence and makes words up: never a line
+MADE_UP = ('amara.org', 'sottotitoli', 'sottotitolato', 'grazie per la visione', 'grazie a tutti per la visione',
+           'iscriviti al canale', 'qtss', 'subtitles by', 'thanks for watching', 'thank you for watching', 'www.')
+
+
+def whisper_dir():
+    return os.path.join(os.environ.get('TORCH_HOME') or '.', 'whisper')
+
+
+def whisper_model(name, dev):
+    import whisper
+    whisper.tqdm = _Download  # the download bar, as percentages
+    return whisper.load_model(name, device=dev, download_root=whisper_dir())
+
+
+def lines(segments):
+    """Whisper's segments cut into lines a person can say in one go: at the end of a sentence, at a pause, or when a
+    line gets too long. Made-up words over music or silence are left out."""
+    out = []
+
+    def flush(words):
+        text = ''.join(w['word'] for w in words).strip()
+        low = text.lower()
+        if text and not any(x in low for x in MADE_UP) and any(c.isalnum() for c in text):
+            out.append({'start': round(float(words[0]['start']), 2), 'end': round(float(words[-1]['end']), 2),
+                        'testo': text})
+    for s in segments:
+        if s.get('no_speech_prob', 0) > 0.6 and s.get('avg_logprob', 0) < -1.0:
+            continue
+        words = [w for w in (s.get('words') or []) if w.get('word', '').strip()]
+        if not words:
+            words = [{'start': s['start'], 'end': s['end'], 'word': s.get('text', '')}]
+        cur = []
+        for w in words:
+            if cur:
+                text = ''.join(x['word'] for x in cur).strip()
+                dur = cur[-1]['end'] - cur[0]['start']
+                if (w['start'] - cur[-1]['end'] > 0.8 or (text[-1:] in '.?!…' and dur > 1.0) or len(text) > 80
+                        or dur > 7.0):
+                    flush(cur)
+                    cur = []
+            cur.append(w)
+        if cur:
+            flush(cur)
+    for i, x in enumerate(out):
+        x['id'] = f'b{i + 1}'
+    return out
+
+
+def battute(src, dst, name):
+    import numpy as np
+    import torch
+    import whisper.transcribe
+    t0 = time.monotonic()
+    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+    m = whisper_model(name, dev)
+    whisper.transcribe.tqdm = types.SimpleNamespace(tqdm=_Download)  # its bar over the audio, as percentages
+    audio = np.fromfile(src, dtype='<f4')
+    if len(audio) < 16000 // 2:
+        raise RuntimeError('L\'audio è troppo corto')
+    r = m.transcribe(audio, task='transcribe', word_timestamps=True, condition_on_previous_text=False,
+                     hallucination_silence_threshold=2.0, no_speech_threshold=0.6, logprob_threshold=-1.0,
+                     compression_ratio_threshold=2.4, fp16=dev == 'cuda', verbose=None)
+    out = {'lingua': r.get('language'), 'battute': lines(r.get('segments') or [])}
+    tmp = dst + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(out, f, ensure_ascii=False)
+    os.replace(tmp, dst)
+    pct(100, True)
+    say(fatto={'dispositivo': dev, 'modello': name, 'lingua': out['lingua'], 'battute': len(out['battute']),
+               'secondi': round(time.monotonic() - t0, 1)})
+
+
+def finte_battute(src, dst):
+    secs = os.path.getsize(src) / 4 / 16000
+    step = secs / 3
+    out = {'lingua': 'it', 'battute': [
+        {'id': f'b{i + 1}', 'start': round(i * step + 0.3, 2), 'end': round((i + 1) * step - 0.3, 2), 'testo': t}
+        for i, t in enumerate(('Prima battuta di prova.', 'Seconda battuta.', 'Terza battuta, l\'ultima.'))]}
+    for p in (30, 70):
+        pct(p, True)
+        time.sleep(0.15)
+    with open(dst, 'w', encoding='utf-8') as f:
+        json.dump(out, f, ensure_ascii=False)
+    say(fatto={'dispositivo': 'finto', 'modello': 'finto', 'lingua': 'it', 'battute': 3, 'secondi': 0.3})
+
+
+def prova_battute(name):
+    import numpy as np
+    import torch
+    import whisper
+    t0 = time.monotonic()
+    dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+    m = whisper_model(name, dev)
+    pct(100, True)
+    r = m.transcribe(np.zeros(16000, dtype=np.float32), fp16=dev == 'cuda', verbose=None, language='it')
+    if not isinstance(r.get('segments'), list):
+        raise RuntimeError('Whisper non ha dato un risultato valido')
+    say(fatto={'dispositivo': dev, 'modello': name, 'whisper': getattr(whisper, '__version__', '?'),
+               'secondi': round(time.monotonic() - t0, 1)})
+
+
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else ''
     try:
@@ -235,6 +341,12 @@ def main():
             scarica_modello()
         elif what == 'prova':
             prova()
+        elif what == 'battute':
+            battute(sys.argv[2], sys.argv[3], sys.argv[4])
+        elif what == 'finte-battute':
+            finte_battute(sys.argv[2], sys.argv[3])
+        elif what == 'prova-battute':
+            prova_battute(sys.argv[2])
         else:
             raise RuntimeError('lavoro sconosciuto: ' + what)
     except Exception as e:  # noqa: BLE001 - the server shows it in plain words
