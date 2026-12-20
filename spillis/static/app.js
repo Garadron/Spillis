@@ -1,7 +1,7 @@
 /* © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 
 const S = {
   p: null,              // the project (saved on disk by the server)

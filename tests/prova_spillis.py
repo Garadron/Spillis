@@ -336,6 +336,9 @@ def main():
             pg.set_viewport_size({'width': 420, 'height': 900})
             pg.wait_for_timeout(300)
             pg.screenshot(path=os.path.join(SHOTS, 'stretto-giorno.png'))
+            destra = pg.evaluate("Math.max(...[...document.querySelectorAll('.corpo, .schermo, .trasporto, .timeline, "
+                                 "#copione p')].map((e) => Math.round(e.getBoundingClientRect().right)))")
+            check(destra <= 420, f'nella finestra stretta niente esce dallo schermo (fino a {destra} su 420)')
             pg.set_viewport_size({'width': 1400, 'height': 900})
             pg.click('#b-esporta')
             pg.wait_for_selector('#apri-esp', timeout=60000)

@@ -1,5 +1,16 @@
 # Registro delle versioni di Spillis
 
+## v0.5.1 · 20 dicembre 2026 · La finestra stretta non esce più dallo schermo
+
+- **Sistemato**: in una finestra stretta (come quella di un telefono, o mezzo schermo di un portatile) la fila dei tasti
+  sotto il video (play, REC, il tempo, lo zoom) non andava a capo e allargava tutta la pagina oltre lo schermo: il video
+  si vedeva spostato, il copione e lo zoom tagliati a destra. Ora la pagina resta larga quanto la finestra e lo zoom va
+  sulla riga sotto.
+- La **prova automatica** controlla anche questo: nella finestra stretta niente esce dallo schermo. 86 controlli, tutti a
+  posto.
+- File: `spillis/static/style.css`, `spillis/server.py`, `spillis/static/app.js` (il numero della versione),
+  `tests/prova_spillis.py`.
+
 ## v0.5.0 · 20 dicembre 2026 · Le battute scritte, con Whisper sul PC
 
 - **Scrivi le battute** (il punto 3 del piano; richiesta di Emmanuel, girata da Archivista il 20 dicembre 2026): un

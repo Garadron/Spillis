@@ -33,7 +33,7 @@ PROJECTS = os.path.join(DATA, 'progetti')
 EXPORTS = os.path.join(DATA, 'esportati')
 STATE = os.path.join(DATA, 'spillis.json')
 PORT = int(os.environ.get('SPILLIS_PORTA') or 8740)
-VERSION = '0.5.0'
+VERSION = '0.5.1'
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 SAFE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
