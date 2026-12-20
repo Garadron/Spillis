@@ -1,6 +1,7 @@
 # © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md.
 """Spillis: the local server. Serves the page, keeps every project on disk (video, recorded takes, state),
-downloads YouTube links with yt-dlp and exports the final video with ffmpeg.
+downloads YouTube links with yt-dlp, parts a video's voice from its music with the optional AI (ia.py) and exports
+the final video with ffmpeg.
 
     pythonw -I spillis\\server.py          # starts (or reuses) the server and opens the Spillis window
     python  -I spillis\\server.py --no-window
@@ -22,6 +23,9 @@ from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # -I leaves this folder out of the path
+import ia  # noqa: E402  (the optional AI: Demucs)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC = os.path.join(ROOT, 'spillis', 'static')
 DATA = os.environ.get('SPILLIS_DATI') or os.path.join(ROOT, 'dati')
@@ -29,7 +33,7 @@ PROJECTS = os.path.join(DATA, 'progetti')
 EXPORTS = os.path.join(DATA, 'esportati')
 STATE = os.path.join(DATA, 'spillis.json')
 PORT = int(os.environ.get('SPILLIS_PORTA') or 8740)
-VERSION = '0.3.0'
+VERSION = '0.4.0'
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 SAFE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
@@ -38,6 +42,7 @@ ORIGINS = tuple('http://' + h for h in HOSTS)
 BUSY = 0                      # writes in progress (takes, video, export): no restart in the middle of one
 BUSY_LOCK = threading.Lock()
 LEAVING = threading.Event()   # a newer server asked this one to make room
+LAVORI = None                 # the queue of heavy jobs (ia.Lavori), made when the server starts
 
 os.makedirs(PROJECTS, exist_ok=True)
 os.makedirs(EXPORTS, exist_ok=True)
@@ -345,13 +350,19 @@ class Handler(BaseHTTPRequestHandler):
                 if not p:
                     p = new_project()
                 update_state(ultimo=p['id'])
+                p['separazione'] = LAVORI.separazione(p['id'], p)  # the server's own: the page never writes it
                 return self.send_json(p)
+            if u.path == '/api/ia':
+                pid = q.get('id')
+                if pid:
+                    project_dir(pid)
+                return self.send_json(LAVORI.stato(pid))
             if u.path.startswith('/media/'):
                 parts = u.path.split('/')
                 if len(parts) == 4:
                     return self.send_file(os.path.join(project_dir(parts[2]), os.path.basename(parts[3])))
-                if len(parts) == 5 and parts[3] == 'riprese':
-                    return self.send_file(os.path.join(project_dir(parts[2]), 'riprese', os.path.basename(parts[4])))
+                if len(parts) == 5 and parts[3] in ('riprese', 'separazione'):
+                    return self.send_file(os.path.join(project_dir(parts[2]), parts[3], os.path.basename(parts[4])))
                 return self.send_json({'errore': 'non trovato'}, 404)
             rel = 'index.html' if u.path in ('/', '') else u.path.lstrip('/')
             path = os.path.normpath(os.path.join(STATIC, rel))
@@ -390,7 +401,10 @@ class Handler(BaseHTTPRequestHandler):
             d = project_dir(q.get('id'))
             if u.path == '/api/progetto':
                 data = json.loads(self.body().decode('utf-8'))
+                if not isinstance(data, dict):
+                    raise ValueError('progetto non valido')
                 data['id'] = q['id']
+                data.pop('separazione', None)  # written by the AI job, not by the page
                 write_json(os.path.join(d, 'progetto.json'), data)
                 return self.send_json({'ok': True})
             if u.path == '/api/ripresa':
@@ -410,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if urlparse(self.path).path == '/api/lascia':
             with BUSY_LOCK:
-                if BUSY:
+                if BUSY or not LAVORI.cedi():  # a take, an export or an AI job still running: wait
                     return self.send_json({'errore': 'occupato'}, 409)
                 LEAVING.set()
             self.send_json({'ok': True})
@@ -433,11 +447,24 @@ class Handler(BaseHTTPRequestHandler):
                         target = f
                 open_in_explorer(target)
                 return self.send_json({'ok': True})
+            if u.path == '/api/ia/subito':
+                LAVORI.subito(q.get('lavoro', ''))
+                return self.send_json({'ok': True})
+            if u.path == '/api/ia/ferma':
+                LAVORI.ferma(q.get('lavoro', ''))
+                return self.send_json({'ok': True})
             d = project_dir(q.get('id'))
+            if u.path == '/api/ia/separa':
+                p = read_json(os.path.join(d, 'progetto.json'), {})
+                if not p.get('video') or not os.path.exists(os.path.join(d, p['video'])):
+                    raise ValueError('Prima carica un video: poi Spillis separa la sua voce dalla musica.')
+                LAVORI.chiedi(q['id'])
+                return self.send_json(LAVORI.stato(q['id']))
             if u.path == '/api/video':
                 ext = os.path.splitext(q.get('nome', 'video.mp4'))[1].lower()
                 if ext not in ('.mp4', '.webm', '.mov', '.mkv', '.m4v'):
                     raise ValueError('Questo tipo di file non lo leggo: usa mp4, webm, mov o mkv')
+                LAVORI.dimentica(q['id'])  # the voice and music of the old video go with it
                 for old in os.listdir(d):
                     if old.startswith('video.'):
                         os.remove(os.path.join(d, old))
@@ -446,6 +473,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({'ok': True, 'file': 'video' + ext})
             if u.path == '/api/youtube':
                 url = json.loads(self.body().decode('utf-8')).get('url', '')
+                if re.match(r'^https?://', url or ''):
+                    LAVORI.dimentica(q['id'])
                 f, title = youtube(q['id'], url)
                 return self.send_json({'ok': True, 'file': f, 'titolo': title})
             if u.path == '/api/esporta':
@@ -492,6 +521,8 @@ def main():
             open_window()
         return
     srv = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+    global LAVORI
+    LAVORI = ia.Lavori(DATA, PROJECTS, tool('ffmpeg'), read_json, write_json)
     threading.Thread(target=watch_code, daemon=True).start()
     if window:
         threading.Timer(0.6, open_window).start()

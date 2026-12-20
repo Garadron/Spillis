@@ -6,6 +6,8 @@ Doppiare e cantare sopra i video, a più tracce: un po' Cubase, un po' Premiere,
 - **REC** registra la tua voce sopra il video, una traccia per ogni voce (anche a cappella).
 - Il microfono e le cuffie si scelgono da un menu (la scelta resta), il livello si muove mentre parli, e la prova
   «registra 3 secondi e riascolta» dice se ti sente bene.
+- «Separa voce e musica»: un'IA gratuita (Demucs) che lavora sul PC toglie la voce dal video e lascia la base. Si
+  scarica la prima volta, solo se dici di sì; mentre OBS è in diretta aspetta.
 - Il metronomo con i battiti al minuto, il conto prima di registrare.
 - «Esporta il video»: il video con le vostre voci, pronto per i social.
 

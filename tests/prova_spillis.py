@@ -3,9 +3,10 @@
 
 Checks: the page opens with no errors; the tutorial starts by itself the first time, walks every step on a real
 button (bubble fully on screen, lit area visible), and never again (also in a fresh browser); the microphone menu lists
-the devices, the level moves, the choice is remembered, the 3-second check records and plays back; a video loads; a take
-is recorded, saved and survives a reload; Annulla works; a new version arrives by itself (page and server); the export
-makes an mp4. Screenshots day and night.
+the devices, the level moves, the choice is remembered, the 3-second check records and plays back; a video loads; its
+voice and music come apart (the AI is a stand-in: the same jobs, nothing downloaded), first asking, waiting while OBS is
+streaming, with «Ferma» and «Fallo adesso lo stesso»; a take is recorded, saved and survives a reload; Annulla works; a
+new version arrives by itself (page and server); the export makes an mp4. Screenshots day and night.
 
     python -I tests\\prova_spillis.py
 """
@@ -54,11 +55,15 @@ def touch(*parts):
 
 def main():
     data = tempfile.mkdtemp(prefix='spillis-prova-')
-    video = os.path.join(data, 'prova.mp4')
-    subprocess.run([shutil.which('ffmpeg') or 'ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
-                    'testsrc=size=640x360:rate=25:duration=8', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=8',
-                    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', video], check=True)
-    env = dict(os.environ, SPILLIS_DATI=data, SPILLIS_PORTA=str(PORT))
+    video, video2 = os.path.join(data, 'prova.mp4'), os.path.join(data, 'prova2.mp4')
+    for path, hz in ((video, 330), (video2, 440)):
+        subprocess.run([shutil.which('ffmpeg') or 'ffmpeg', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i',
+                        'testsrc=size=640x360:rate=25:duration=8', '-f', 'lavfi', '-i', f'sine=frequency={hz}:duration=8',
+                        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', path], check=True)
+    obs = os.path.join(data, 'obs')  # a stand-in for OBS's log folder: the test says when the «live» is on
+    os.makedirs(obs)
+    env = dict(os.environ, SPILLIS_DATI=data, SPILLIS_PORTA=str(PORT), SPILLIS_IA_FINTA='1', SPILLIS_IA_ATTESA='0.5',
+               SPILLIS_OBS_LOG=obs)
     srv = subprocess.Popen([sys.executable, '-I', os.path.join(ROOT, 'spillis', 'server.py'), '--no-window'], env=env)
     os.makedirs(SHOTS, exist_ok=True)
     last_pid = None
@@ -159,6 +164,65 @@ def main():
             pg.set_input_files('#file', video)
             pg.wait_for_function("document.getElementById('video').readyState >= 1", timeout=10000)
             check(pg.is_hidden('#vuoto'), 'il video si carica')
+
+            # voice and music apart. OBS is «live» first: the job waits, and starts by itself when the live is over
+            live = os.path.join(obs, 'diretta.txt')
+
+            def diretta(on):
+                with open(live, 'a', encoding='utf-8') as f:
+                    f.write('12:00:00.000: ==== Streaming %s ====\n' % ('Start' if on else 'Stop'))
+            diretta(True)
+            pg.click('#b-separa')
+            check(aspetta(pg, "!document.getElementById('velo').hidden && "
+                              "document.getElementById('finestra').textContent.includes('Demucs')", 5000),
+                  'la prima volta Spillis spiega che cosa scarica, prima di scaricare')
+            check(any(x in pg.inner_text('#finestra') for x in (' MB ', ' GB ')), 'e dice quanto pesa')
+            pg.click('#ia-si')
+            waiting = ("!document.getElementById('sep-lavoro').hidden && !document.getElementById('b-sep-subito').hidden"
+                       " && document.getElementById('sep-testo').textContent.includes('diretta')")
+            check(aspetta(pg, waiting, 8000), 'se OBS è in diretta aspetta, lo dice, e c\'è «Fallo adesso lo stesso»')
+            diretta(False)
+            check(aspetta(pg, '!!S.stem && S.stem.voci.duration > 7.5 && S.stem.musica.duration > 7.5', 30000),
+                  'finita la diretta, scarica l\'IA e separa voce e musica da solo')
+            names = pg.evaluate("[...document.querySelectorAll('#teste-orig .testa .su span')].map(x => x.textContent)")
+            check(names == ['Voci originali', 'Musica'], 'nella timeline ci sono «Voci originali» e «Musica»')
+            check(pg.evaluate("S.p.originali.voci.muto && document.getElementById('video').muted && "
+                              "document.querySelector('#teste-orig [data-stem=voci] .muto').classList.contains('acceso')"),
+                  'la voce originale è già tolta: si sente solo la musica')
+            pid = pg.evaluate('S.p.id')
+            sep_dir = os.path.join(data, 'progetti', pid, 'separazione')
+            check(all(os.path.exists(os.path.join(sep_dir, f)) for f in ('voci.wav', 'musica.wav')) and
+                  os.path.exists(os.path.join(data, 'progetti', pid, 'separazione.json')), 'voce e musica sono salvate sul PC')
+            check(pg.inner_text('#b-separa').startswith('✓') and pg.is_hidden('#sep-lavoro'),
+                  'il tasto dice che voce e musica sono separate')
+            pg.evaluate('vai(0)')
+            pg.click('#b-play')
+            pg.wait_for_timeout(400)
+            check(pg.evaluate('S.playing && S.sources.some(x => x.buffer === S.stem.musica)'), 'play fa sentire la musica separata')
+            pg.click('#b-play')
+            for tema in ('giorno', 'notte'):
+                pg.evaluate(f"tema('{tema}')")
+                pg.wait_for_timeout(250)
+                pg.screenshot(path=os.path.join(SHOTS, f'separate-{tema}.png'))
+            # a new video: the old voice and music go. The AI is on the PC now: no more questions
+            pg.set_input_files('#file', video2)
+            check(aspetta(pg, "!S.stem && !S.p.separazione && document.getElementById('teste-orig').textContent.includes('Video originale')", 8000)
+                  and not os.path.exists(os.path.join(data, 'progetti', pid, 'separazione.json')),
+                  'un video nuovo toglie la voce e la musica di quello vecchio')
+            pg.wait_for_function("document.getElementById('video').readyState >= 1", timeout=10000)
+            diretta(True)
+            pg.click('#b-separa')
+            check(aspetta(pg, waiting, 8000) and pg.is_hidden('#velo'), 'l\'IA è già sul PC: niente domande, e in diretta aspetta')
+            pg.click('#b-sep-ferma')
+            pg.click('#c-si')
+            check(aspetta(pg, "document.getElementById('sep-lavoro').hidden && !document.getElementById('b-separa').hidden", 8000),
+                  '«Ferma» ferma il lavoro, e si può ricominciare')
+            pg.click('#b-separa')
+            check(aspetta(pg, waiting, 8000), 'di nuovo in attesa della fine della diretta')
+            pg.click('#b-sep-subito')
+            check(aspetta(pg, '!!S.stem && S.stem.chiave === S.p.separazione.fatto', 30000),
+                  '«Fallo adesso lo stesso» separa subito, anche in diretta')
+            diretta(False)
             pg.click('#b-metro')
             pg.uncheck('#conteggio')
             pg.click('#b-rec')

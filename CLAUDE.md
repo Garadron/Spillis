@@ -29,6 +29,17 @@ data, è in [docs/IDEA.md](docs/IDEA.md). Si parla e si scrive in italiano sempl
   vecchio `POST /api/lascia` e prende il suo posto quando non c'è niente da scrivere. La pagina confronta la `firma` di
   `/api/ping` e si ricarica da sola se non si sta facendo niente, altrimenti mostra «Riavvia adesso».
 - Il server risponde solo alla pagina di Spillis (`Host` e `Origin` controllati).
+- L'IA facoltativa (`spillis/ia.py`): una coda di lavori pesanti, uno alla volta, a bassa priorità, scritta in
+  `dati/lavori.json`. Il primo lavoro scarica l'IA in `dati/ia` (un Python suo con PyTorch 2.7.1, cu128 con una scheda
+  NVIDIA, e Demucs 4.0.1; i modelli in `dati/ia/modelli`), solo dopo il sì nella pagina. `spillis/ia_lavoro.py` fa il
+  lavoro dentro quel Python e risponde a righe JSON. La separazione usa il modello per la voce di htdemucs_ft
+  (`04573f0d`); la musica è l'originale meno la voce. Il risultato è in `separazione/` e `separazione.json` del
+  progetto, legato alla firma del video: la pagina non lo scrive mai.
+- **Le dirette**: un lavoro non parte (e si ferma, per riprendere dopo) se OBS è aperto e il suo registro più recente
+  dice «Streaming Start» dopo l'ultimo «Streaming Stop». Vale per tutti, senza account né password. «Fallo adesso lo
+  stesso» lo fa partire comunque.
+- Le prove usano `SPILLIS_IA_FINTA=1` (gli stessi lavori senza IA), `SPILLIS_IA_ATTESA` (ogni quanto guarda OBS) e
+  `SPILLIS_OBS_LOG` (una cartella di registri finti).
 - `spillis/collegamento.py`: i collegamenti con l'icona (cartella, menu Start, Desktop), con l'AppUserModel.ID
   `Garadron.Spillis`.
 - `tests/prova_spillis.py`: la prova automatica (video e microfono finti). Deve passare prima di ogni versione: percorre
@@ -42,4 +53,6 @@ data, è in [docs/IDEA.md](docs/IDEA.md). Si parla e si scrive in italiano sempl
 - I colori di giorno seguono la skill `app-di-garadron` (fondo ≤ 0,70, riquadri ≤ 0,78, testo ≥ 4,5).
 - **Il diritto d'autore**: Spillis serve per doppiaggi, parodie e cover fatte con la propria voce. Il programma non
   promette che un video esportato sia libero da diritti: lo dice anche a chi lo usa, quando arriverà il momento.
-- Le parti pesanti (Demucs, Whisper) girano a bassa priorità e mai durante una live di Emmanuel.
+- Le parti pesanti (Demucs, Whisper) girano a bassa priorità e mai durante una live di Emmanuel (il registro di OBS).
+- L'IA è facoltativa: prima di scaricarla, la pagina dice che cos'è, che lavora sul PC e quanto pesa, e aspetta il sì.
+  Ogni IA nuova passa da `ia.py`, nella stessa cartella `dati/ia`.

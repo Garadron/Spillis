@@ -103,6 +103,14 @@ select.campo:disabled { opacity: .55; cursor: default; }
 .esito p.male { color: var(--warn); }
 .esito .riga { align-items: center; justify-content: space-between; }
 .esito small { color: var(--soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.separa { display: flex; flex-direction: column; gap: 6px; }
+.lavoro { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--card2);
+  border: 1px solid var(--line); }
+.lavoro .nota { color: var(--text); }
+.lavoro .riga { align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.avanza { height: 10px; border-radius: 5px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.avanza div { height: 100%; width: 0; background: var(--accent); transition: width .4s; }
+.b.fatto { color: var(--ok); border-color: var(--ok); }
 .bpm { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .bpm div { display: flex; flex-direction: column; align-items: center; }
 .bpm input { width: 96px; text-align: center; font-size: 28px; font-weight: 700; background: transparent;
@@ -120,6 +128,7 @@ select.campo:disabled { opacity: .55; cursor: default; }
   flex-direction: column; gap: 4px; justify-content: center; }
 .testa.righello-testa { height: var(--righello); padding: 0; }
 .testa.originale { height: var(--orig); color: var(--soft); font-size: 14px; }
+.testa.stem .su span { font-weight: 600; padding: 2px 4px; }
 .testa.scelta { background: var(--accent-bg); box-shadow: inset 4px 0 0 var(--accent); }
 .testa .su { display: flex; align-items: center; gap: 4px; }
 .testa .su input { flex: 1; min-width: 0; background: transparent; border: 1px solid transparent; border-radius: 5px;
@@ -135,6 +144,7 @@ select.campo:disabled { opacity: .55; cursor: default; }
 .corsia { position: relative; height: var(--riga); border-bottom: 1px solid var(--line); }
 .corsia.originale { height: var(--orig); }
 .corsia.originale canvas { position: absolute; left: 0; top: 0; height: 100%; }
+.corsia.originale.stem { height: var(--riga); }
 .corsia.scelta { background: color-mix(in srgb, var(--accent-bg) 45%, transparent); }
 .clip { position: absolute; top: 5px; bottom: 5px; border-radius: 7px; background: var(--clip); overflow: hidden;
   cursor: grab; border: 1px solid transparent; }

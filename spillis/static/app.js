@@ -1,7 +1,7 @@
 /* © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 
 const S = {
   p: null,              // the project (saved on disk by the server)
@@ -15,6 +15,8 @@ const S = {
   rec: null,            // recording in progress
   mic: null, micStream: null, micId: '', micNome: '', micVoluto: false, micFallito: null, analyser: null,
   livello: 0, livelloMax: 0, picco: -1e9, inProva: false, provaBuf: null, uscitaId: null,
+  stem: null,           // the video's voice and music apart: {voci, musica: AudioBuffer, pv, pm: peaks, chiave}
+  ia: null, iaTimer: null, iaVisti: {},  // the AI jobs (download, parting), as the server last told them
   sel: null,            // selected clip id
   undo: [], saveTimer: null, nextBeat: 0, metroTimer: null, taps: [],
 };
@@ -63,7 +65,7 @@ function tracciaScelta() { return tracce().find((t) => t.id === S.p.scelta) || t
 async function carica(id) {
   stop();
   S.p = await api('GET', '/api/progetto' + (id ? '?id=' + encodeURIComponent(id) : ''));
-  S.buf = {}; S.peaks = {}; S.orig = null; S.pos = 0; S.undo = []; S.sel = null;
+  S.buf = {}; S.peaks = {}; S.orig = null; S.pos = 0; S.undo = []; S.sel = null; S.stem = null;
   if (!S.p.scelta) S.p.scelta = tracce()[0] && tracce()[0].id;
   $('nome').value = S.p.nome || 'Progetto nuovo';
   $('bpm').value = S.p.bpm || 100;
@@ -76,6 +78,8 @@ async function carica(id) {
   caricaVideo();
   await caricaRiprese();
   disegna();
+  caricaSeparazione();
+  seguiIA();
 }
 function salva(subito) {
   $('salvato').textContent = 'salvo…';
@@ -104,7 +108,9 @@ function ricorda() {
 }
 function annulla() {
   if (!S.undo.length || S.rec) return;
+  const sep = S.p.separazione; // the server's: an undo does not bring back an old one
   S.p = JSON.parse(S.undo.pop());
+  S.p.separazione = sep;
   $('b-annulla').disabled = !S.undo.length;
   $('nome').value = S.p.nome;
   if (S.playing) { const t = posizione(); ferma(); S.pos = t; suona(); }
@@ -160,8 +166,18 @@ function aggiornaVolumi() {
     const g = S.gains[t.id];
     if (g) g.gain.setTargetAtTime(udibile(t) ? t.volume : 0, S.ctx.currentTime, 0.01);
   });
+  ['voci', 'musica'].forEach((k) => {
+    const g = S.gains['_' + k];
+    if (g) g.gain.setTargetAtTime(volumeOrig(k), S.ctx.currentTime, 0.01);
+  });
   $('video').volume = Math.min(1, S.p.volume_originale ?? 1);
+  $('video').muted = !!S.stem; // with the voice and music apart, the sound comes from them
 }
+function originali() {
+  if (!S.p.originali) S.p.originali = { voci: { volume: 1, muto: false }, musica: { volume: 1, muto: false } };
+  return S.p.originali;
+}
+function volumeOrig(k) { const o = originali()[k]; return o.muto ? 0 : (S.p.volume_originale ?? 1) * o.volume; }
 function posizione() { return S.playing ? S.startPos + (S.ctx.currentTime - S.startCtx) : S.pos; }
 function durata() {
   const v = $('video');
@@ -193,6 +209,19 @@ async function suona(quando) {
       S.sources.push(src);
     });
   });
+  if (S.stem) {
+    ['voci', 'musica'].forEach((k) => {
+      const b = S.stem[k];
+      if (!b || S.startPos >= b.duration) return;
+      let g = S.gains['_' + k];
+      if (!g) { g = S.gains['_' + k] = ctx.createGain(); g.connect(S.master); }
+      g.gain.value = volumeOrig(k);
+      const src = ctx.createBufferSource();
+      src.buffer = b; src.connect(g);
+      src.start(S.startCtx, S.startPos);
+      S.sources.push(src);
+    });
+  }
   S.playing = true;
   const v = $('video');
   if (S.p.video && v.readyState >= 1) {
@@ -677,6 +706,7 @@ function disegna() {
   aggiornaEtichette();
   const W = larghezza();
   $('contenuto').style.width = W + 'px';
+  disegnaOriginali();
   // heads
   const th = $('teste-tracce'); th.innerHTML = '';
   const lanes = $('corsie-tracce'); lanes.innerHTML = '';
@@ -799,14 +829,50 @@ function disegnaRighello() {
     g.fillText(m + ':' + (s < 10 ? '0' : '') + s, x + 3, 9);
   }
 }
+// the video's own sound: one lane, or «Voci originali» and «Musica» once they are apart
+function disegnaOriginali() {
+  const th = $('teste-orig'), lanes = $('corsie-orig');
+  th.innerHTML = ''; lanes.innerHTML = '';
+  const righe = S.stem ? [['voci', 'Voci originali'], ['musica', 'Musica']] : [[null, 'Video originale']];
+  righe.forEach(([k, nome]) => {
+    const h = document.createElement('div');
+    if (!k) { h.className = 'testa originale'; h.innerHTML = '<span>' + nome + '</span>'; }
+    else {
+      const o = originali()[k];
+      h.className = 'testa stem';
+      h.dataset.stem = k;
+      h.innerHTML = '<div class="su"><span>' + nome + '</span></div><div class="giu">' +
+        '<button class="b piccolo muto' + (o.muto ? ' acceso' : '') + '" title="Muto" aria-pressed="' + o.muto + '">M</button>' +
+        '<input type="range" min="0" max="1.5" step="0.05" value="' + o.volume + '" aria-label="Volume: ' + nome + '"></div>';
+      h.querySelector('.muto').onclick = () => { o.muto = !o.muto; aggiornaVolumi(); disegna(); salva(); };
+      h.querySelector('input').oninput = (e) => { o.volume = Number(e.target.value); aggiornaVolumi(); salva(); };
+    }
+    th.appendChild(h);
+    const lane = document.createElement('div');
+    lane.className = 'corsia originale' + (k ? ' stem' : '');
+    const cv = document.createElement('canvas');
+    cv.id = k ? 'onda-' + k : 'onda';
+    lane.appendChild(cv);
+    lane.onpointerdown = (e) => vai(xToT(e));
+    lanes.appendChild(lane);
+  });
+}
 function disegnaOnda() {
-  const cv = $('onda'), W = larghezza(), h = 56, dpr = devicePixelRatio || 1;
+  if (S.stem) {
+    ondaIn($('onda-voci'), S.stem.pv, originali().voci.muto);
+    ondaIn($('onda-musica'), S.stem.pm, originali().musica.muto);
+  } else ondaIn($('onda'), S.orig, false);
+}
+function ondaIn(cv, pk, spento) {
+  if (!cv) return;
+  const W = larghezza(), h = cv.parentElement.clientHeight || 56, dpr = devicePixelRatio || 1;
   cv.style.width = W + 'px'; cv.width = Math.min(32000, W * dpr); cv.height = h * dpr;
   const g = cv.getContext('2d'); g.setTransform(cv.width / W, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, W, h);
-  if (!S.orig) return;
+  if (!pk) return;
   g.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--orig-onda');
-  const per = 100 / zoom(), pk = S.orig;
+  g.globalAlpha = spento ? 0.35 : 1; // a lane that is off looks off
+  const per = 100 / zoom();
   for (let x = 0; x < W; x++) {
     const i0 = Math.floor(x * per), i1 = Math.max(i0 + 1, Math.floor((x + 1) * per));
     if (i0 >= pk.length) break;
@@ -845,6 +911,7 @@ function caricaVideo() {
   if (!S.p.video) { v.removeAttribute('src'); v.load(); aggiornaEtichette(); return; }
   v.src = '/media/' + S.p.id + '/' + S.p.video + '?v=' + (S.p.video_ver || 1);
   v.volume = Math.min(1, S.p.volume_originale ?? 1);
+  v.muted = !!S.stem;
   v.onloadedmetadata = () => { disegna(); };
   ondaOriginale();
   aggiornaEtichette();
@@ -868,9 +935,9 @@ async function videoDaFile(file) {
   try {
     const r = await api('POST', '/api/video?id=' + S.p.id + '&nome=' + encodeURIComponent(file.name), file, true);
     ricorda();
-    S.p.video = r.file; S.p.video_ver = Date.now();
+    S.p.video = r.file; S.p.video_ver = Date.now(); S.p.separazione = null; // the old voice and music went with the old video
     if (!S.p.nome || S.p.nome === 'Progetto nuovo') { S.p.nome = file.name.replace(/\.[^.]+$/, ''); $('nome').value = S.p.nome; }
-    chiudiFinestra(); caricaVideo(); salva(true);
+    chiudiFinestra(); caricaSeparazione(); caricaVideo(); salva(true); seguiIA();
   } catch (e) { chiudiFinestra(); avviso('Non ho caricato il video: ' + esc(e.message), 'errore', 0); }
 }
 async function videoDaLink() {
@@ -881,12 +948,129 @@ async function videoDaLink() {
   try {
     const r = await api('POST', '/api/youtube?id=' + S.p.id, { url });
     ricorda();
-    S.p.video = r.file; S.p.video_ver = Date.now(); S.p.fonte = url;
+    S.p.video = r.file; S.p.video_ver = Date.now(); S.p.fonte = url; S.p.separazione = null;
     if (!S.p.nome || S.p.nome === 'Progetto nuovo') { S.p.nome = r.titolo.slice(0, 80); $('nome').value = S.p.nome; }
     $('link').value = '';
-    chiudiFinestra(); caricaVideo(); salva(true);
+    chiudiFinestra(); caricaSeparazione(); caricaVideo(); salva(true); seguiIA();
   } catch (e) { chiudiFinestra(); avviso(esc(e.message), 'errore', 0); }
 }
+
+/* ---------------- voice and music apart (the optional AI, on this PC) ---------------- */
+const ATTIVI = ['in coda', 'diretta', 'lavoro'];
+// what the panel follows: the download first (it comes before), then this project's parting
+function lavoroDi(st) {
+  const l = (st && st.lavori) || [];
+  return l.find((j) => j.tipo === 'installa' && ATTIVI.includes(j.stato)) ||
+    l.find((j) => j.tipo === 'separa' && j.progetto === S.p.id && ATTIVI.includes(j.stato)) || null;
+}
+async function separa() {
+  if (!S.p.video) return avviso('Prima carica un video: poi Spillis separa la sua voce dalla musica.');
+  if (S.p.separazione) return avviso('Voce e musica sono già separate: le trovi nella timeline, sotto il righello.');
+  let st;
+  try { st = await api('GET', '/api/ia?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore'); }
+  if (!st.pronta && !lavoroDi(st) && !(await permessoIA(st))) return;
+  try { st = await api('POST', '/api/ia/separa?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore', 0); }
+  mostraIA(st);
+  seguiIA();
+}
+// the first time: what it is, where it works, how much it weighs, and nothing until the person says yes
+function permessoIA(st) {
+  return new Promise((res) => {
+    finestra('<h2>Separare voce e musica</h2>' +
+      '<p>Spillis usa <b>Demucs</b>, un\'IA gratuita fatta da Meta, che lavora qui sul tuo PC: il video non va su internet.</p>' +
+      '<p>La prima volta va scaricata: <b>' + esc(st.peso) + '</b>. ' +
+      (st.gpu ? 'Usa la tua scheda video (' + esc(st.gpu) + '), così è più veloce.'
+        : 'Senza una scheda video NVIDIA lavora con il processore: ci mette di più, ma funziona.') +
+      ' Poi resta sul PC e funziona anche senza internet.</p>' +
+      '<p>Intanto puoi continuare a usare Spillis. Se sei in diretta con OBS, Spillis aspetta che la diretta finisca.</p>' +
+      '<div class="bottoni"><button class="b" id="ia-no">Non adesso</button><button class="b primario" id="ia-si">Scarica e separa</button></div>');
+    $('ia-si').onclick = () => { chiudiFinestra(); res(true); };
+    $('ia-no').onclick = () => { chiudiFinestra(); res(false); };
+    $('ia-si').focus();
+  });
+}
+function mostraIA(st) {
+  S.ia = st;
+  // what ended since the last look is said once
+  ((st && st.lavori) || []).forEach((x) => {
+    const prima = S.iaVisti[x.id];
+    if (prima === x.stato) return;
+    S.iaVisti[x.id] = x.stato;
+    if (prima === undefined && !ATTIVI.includes(x.stato)) return; // it ended before this page was open
+    const mio = x.tipo === 'installa' || x.progetto === S.p.id;
+    if (x.stato === 'errore' && mio) avviso('Non sono riuscito a separare voce e musica: ' + esc(x.errore || 'errore sconosciuto'), 'errore', 0);
+    if (x.stato === 'fatto' && x.tipo === 'separa' && x.progetto === S.p.id && st.separazione) {
+      S.p.separazione = st.separazione;
+      caricaSeparazione(true);
+    }
+  });
+  const j = lavoroDi(st), b = $('b-separa');
+  $('sep-lavoro').hidden = !j;
+  b.hidden = !!j;
+  if (j) {
+    $('sep-testo').textContent = j.fase || 'In coda';
+    const pct = j.pct == null ? 0 : Math.max(0, Math.min(100, j.pct));
+    $('sep-barra').firstElementChild.style.width = pct.toFixed(1) + '%';
+    $('sep-barra').setAttribute('aria-valuenow', String(Math.round(pct)));
+    $('b-sep-subito').hidden = j.stato !== 'diretta';
+    $('b-sep-subito').dataset.lavoro = j.id;
+    $('b-sep-ferma').dataset.lavoro = j.id;
+  }
+  const fatto = !!S.p.separazione;
+  b.textContent = fatto ? '✓ Voce e musica separate' : 'Separa voce e musica';
+  b.classList.toggle('fatto', fatto);
+}
+// while something is going on the panel looks every second; then it stops
+function seguiIA() {
+  if (S.iaTimer) return;
+  const giro = async () => {
+    let st = null;
+    try { st = await api('GET', '/api/ia?id=' + S.p.id); } catch (e) { /* the server is changing version: next time */ }
+    if (st) mostraIA(st);
+    S.iaTimer = !st || lavoroDi(st) ? setTimeout(giro, 1000) : null;
+  };
+  S.iaTimer = setTimeout(giro, 0);
+}
+async function iaComando(cosa) {
+  const id = $(cosa === 'subito' ? 'b-sep-subito' : 'b-sep-ferma').dataset.lavoro;
+  if (!id) return;
+  if (cosa === 'ferma' && !(await conferma('Fermo la separazione di voce e musica?', 'Ferma', 'Continua'))) return;
+  try { await api('POST', '/api/ia/' + cosa + '?lavoro=' + encodeURIComponent(id)); }
+  catch (e) { return avviso(esc(e.message), 'errore'); }
+  if (cosa === 'ferma') avviso('Fermato. Puoi ricominciare quando vuoi da «Separa voce e musica».');
+  seguiIA();
+}
+async function caricaSeparazione(appena) {
+  const sep = S.p.separazione, id = S.p.id;
+  if (!sep) {
+    if (S.stem) { S.stem = null; riparti(); }
+    $('video').muted = false;
+    disegna(); mostraIA(S.ia);
+    return;
+  }
+  if (S.stem && S.stem.chiave === sep.fatto) return;
+  creaAudio();
+  const prendi = async (f) => {
+    const r = await fetch('/media/' + id + '/separazione/' + f + '?v=' + encodeURIComponent(sep.fatto));
+    if (!r.ok) throw new Error('errore ' + r.status);
+    return S.ctx.decodeAudioData(await r.arrayBuffer());
+  };
+  let voci, musica;
+  try { [voci, musica] = await Promise.all([prendi(sep.voci), prendi(sep.musica)]); }
+  catch (e) { return avviso('Non riesco a leggere la voce e la musica separate: ' + esc(e.message), 'errore'); }
+  const applica = () => {
+    if (!S.p || S.p.id !== id || S.p.separazione !== sep) return; // another project, or another video, meanwhile
+    if (S.rec) return setTimeout(applica, 500); // never in the middle of a take
+    S.stem = { voci, musica, pv: picchi(voci), pm: picchi(musica), chiave: sep.fatto };
+    if (appena) { originali().voci.muto = true; salva(); } // for dubbing: the music stays, the old voice goes
+    $('video').muted = true;
+    riparti();
+    disegna(); mostraIA(S.ia);
+    if (appena) avviso('Fatto: voce e musica sono separate. Ho tolto la voce originale, ora senti solo la musica. Per riaverla tocca M su «Voci originali».', '', 10000);
+  };
+  applica();
+}
+function riparti() { if (S.playing && !S.rec) { const t = posizione(); ferma(); S.pos = t; suona(); } }
 
 /* ---------------- export ---------------- */
 function wav(channels, sr) {
@@ -915,6 +1099,13 @@ async function mixVoci() {
       src.start(c.start, c.in, c.len);
     });
   });
+  if (S.stem) ['voci', 'musica'].forEach((k) => {
+    const v = volumeOrig(k);
+    if (v <= 0) return;
+    const g = off.createGain(); g.gain.value = v; g.connect(off.destination);
+    const src = off.createBufferSource(); src.buffer = S.stem[k]; src.connect(g);
+    src.start(0);
+  });
   const out = await off.startRendering();
   return wav([out.getChannelData(0), out.getChannelData(1)], sr);
 }
@@ -933,7 +1124,8 @@ async function esporta() {
   attesa('Preparo il video con le vostre voci…');
   try {
     const blob = await mixVoci();
-    const r = await api('POST', '/api/esporta?id=' + S.p.id + '&volume=' + (S.p.volume_originale ?? 1), blob, true);
+    // with the voice and music apart they are already in the mix: the video's own sound stays out
+    const r = await api('POST', '/api/esporta?id=' + S.p.id + '&volume=' + (S.stem ? 0 : (S.p.volume_originale ?? 1)), blob, true);
     chiudiFinestra();
     avviso('Video pronto: «' + esc(r.file) + '». <button class="b piccolo" id="apri-esp">Apri la cartella</button>', '', 0);
     $('apri-esp').onclick = () => { api('POST', '/api/apri?file=' + encodeURIComponent(r.file)); $('avviso').hidden = true; };
@@ -1012,6 +1204,7 @@ function tema(t) {
 /* ---------------- tutorial ---------------- */
 const PASSI = [
   { el: 'r-video', v: '0.1.0', t: 'Il video', d: 'Scegli un video dal PC oppure incolla un link di YouTube e tocca «Scarica». Il cursore regola quanto si sente l\'audio del video.' },
+  { el: 'b-separa', v: '0.4.0', t: 'Voce e musica', d: 'Tocca qui e Spillis separa la voce del video dalla sua musica, con un\'IA che lavora sul tuo PC. Poi nella timeline trovi «Voci originali» e «Musica»: con M togli la voce e resta la base.' },
   { el: 'r-mic', v: '0.3.0', t: 'Microfono e cuffie', d: 'Scegli dai menu il microfono e le cuffie: Spillis se li ricorda, anche quando li stacchi e li ricolleghi. Mentre parli la barra si muove; se diventa rossa sei troppo forte.' },
   { el: 'b-prova', v: '0.3.0', t: 'La prova', d: 'Prima di registrare tocca qui: parli per 3 secondi e poi ti riascolti nelle cuffie. Spillis ti dice se ti sente bene.' },
   { el: 'r-metronomo', v: '0.1.0', t: 'Il metronomo', d: 'Più lento con −, più veloce con +. Acceso, batte il tempo mentre suoni e registri. «Batti il tempo»: toccalo 4 volte a ritmo.' },
@@ -1094,7 +1287,9 @@ function collega() {
   $('conteggio').onchange = (e) => { S.p.conteggio = e.target.checked; salva(); };
   $('nome').onchange = () => { ricorda(); S.p.nome = $('nome').value.trim() || 'Progetto nuovo'; salva(); };
   $('righello').onpointerdown = (e) => vai(xToT(e));
-  $('onda').parentElement.onpointerdown = (e) => vai(xToT(e));
+  $('b-separa').onclick = separa;
+  $('b-sep-subito').onclick = () => iaComando('subito');
+  $('b-sep-ferma').onclick = () => iaComando('ferma');
   $('velo').onclick = (e) => { if (e.target === $('velo') && !$('finestra').querySelector('.ruota')) chiudiFinestra(); };
   $('corsie').onwheel = (e) => {
     if (e.ctrlKey) { e.preventDefault(); const z = Math.max(15, Math.min(300, zoom() * (e.deltaY < 0 ? 1.15 : 0.87))); S.p.zoom = Math.round(z); $('zoom').value = S.p.zoom; disegna(); }

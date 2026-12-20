@@ -50,6 +50,14 @@
         <button id="b-link" class="b">Scarica</button>
       </div>
       <label class="cursore">Audio del video <input id="vol-orig" type="range" min="0" max="1" step="0.05" value="1"><span id="vol-orig-v">100%</span></label>
+      <div class="separa" id="r-separa">
+        <button id="b-separa" class="b largo">Separa voce e musica</button>
+        <div id="sep-lavoro" class="lavoro" hidden>
+          <p id="sep-testo" class="nota" aria-live="polite"></p>
+          <div id="sep-barra" class="avanza" role="progressbar" aria-label="A che punto è" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div></div></div>
+          <div class="riga"><button id="b-sep-subito" class="b piccolo" hidden>Fallo adesso lo stesso</button><button id="b-sep-ferma" class="b piccolo">Ferma</button></div>
+        </div>
+      </div>
     </div>
 
     <div class="riquadro" id="r-mic">
@@ -94,14 +102,14 @@
   <section class="timeline" id="timeline">
     <div class="teste" id="teste">
       <div class="testa righello-testa"></div>
-      <div class="testa originale"><span>Video originale</span></div>
+      <div id="teste-orig"></div>
       <div id="teste-tracce"></div>
       <button id="b-traccia" class="b largo">+ Nuova traccia</button>
     </div>
     <div class="corsie" id="corsie">
       <div class="contenuto" id="contenuto">
         <canvas id="righello" class="righello" height="28"></canvas>
-        <div class="corsia originale"><canvas id="onda"></canvas></div>
+        <div id="corsie-orig"></div>
         <div id="corsie-tracce"></div>
         <div id="testina" class="testina"></div>
       </div>

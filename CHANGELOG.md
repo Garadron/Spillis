@@ -1,5 +1,42 @@
 # Registro delle versioni di Spillis
 
+## v0.4.0 · 20 dicembre 2026 · Voce e musica separate, con l'IA sul PC
+
+- **Separa voce e musica** (il punto 2 del piano; richiesta di Emmanuel, girata da Archivista il 20 dicembre 2026): un
+  tasto nel riquadro del video. Spillis separa la voce del video dalla sua musica con **Demucs**, l'IA gratuita di Meta,
+  che lavora sul PC: il video non va su internet.
+  - Nella timeline la corsia «Video originale» diventa due: **«Voci originali»** e **«Musica»**, ognuna con M e volume.
+    Appena separate, la voce originale è già tolta, così senti solo la base: per riaverla tocchi M. La corsia spenta si
+    vede più chiara.
+  - La musica suona con lo stesso orologio delle vostre riprese, quindi resta a tempo con la voce mentre registri.
+    L'esportazione mette nel video quello che senti: le voci, la musica e la voce originale solo se è accesa.
+  - Voce e musica rimesse insieme danno l'originale, senza perdere niente. Sono salvate nel progetto, e un video nuovo
+    toglie quelle del video vecchio.
+- **L'IA è facoltativa e chiede il permesso** (Regola Mondiale «Il programma per gli altri nasce vergine»): la prima volta
+  una finestra spiega che cos'è, che lavora sul PC e quanto pesa: circa 3,4 GB con una scheda video NVIDIA (5,8 GB sul
+  disco), circa 300 MB senza. Si scarica solo con «Scarica e separa», tutta in una cartella sola (`dati/ia`).
+  - Mentre scarica e lavora la barra dice a che punto è («Scarico PyTorch, il motore dell'IA: 1,2 GB di 3,3 GB»), e
+    intanto Spillis si usa. «Ferma» la ferma; si ricomincia quando si vuole.
+  - Di Demucs si usa la versione più precisa (htdemucs_ft), ma solo il suo modello per la voce: stessa qualità, un
+    quarto del tempo e del download. Se la scheda video non ha abbastanza memoria, continua con il processore.
+- **Mai durante una live** (regola del progetto): Spillis guarda il registro di OBS. Se OBS è in diretta, il lavoro
+  aspetta («Sei in diretta: comincio da solo quando la diretta finisce») e parte da solo quando la diretta finisce; se una
+  diretta comincia a metà, si ferma e riprende dopo. Chi vuole lo fa partire lo stesso con «Fallo adesso lo stesso». I
+  lavori girano a bassa priorità e uno alla volta, e restano scritti (`dati/lavori.json`): un aggiornamento di Spillis o
+  un riavvio del PC li riprende. Il server nuovo aspetta che finisca il lavoro in corso prima di prendere il posto del
+  vecchio.
+- **Provato davvero** sul PC di Emmanuel (scheda RTX 4070): una clip di prova con una voce italiana e una musica, separata
+  in 5 secondi per 16 secondi di video. La voce separata è pulita: 13,2 dB contro i −10,9 dB della voce dentro il mix
+  (più alto è meglio). Sul PC di Emmanuel l'IA è già scaricata.
+- Il **tutorial** ha il passo nuovo «Voce e musica» (v0.4.0): chi l'aveva già visto trova «1 novità» sul tasto.
+- La **prova automatica** fa tutto il giro con un'IA finta (gli stessi lavori, senza scaricare niente): la finestra del
+  permesso con il peso, l'attesa mentre OBS è in diretta, la partenza da sola a diretta finita, le due corsie con la voce
+  già tolta, il play con la musica separata, il video nuovo che toglie quelle vecchie, «Ferma» e «Fallo adesso lo
+  stesso». 72 controlli, tutti a posto. Screenshot di giorno e di notte guardati prima di consegnare.
+- File: `spillis/ia.py` e `spillis/ia_lavoro.py` (nuovi), `spillis/server.py`, `spillis/static/index.html`,
+  `spillis/static/app.js`, `spillis/static/style.css`, `tests/prova_spillis.py`, `docs/PIANO.md`, `PROMEMORIA.md`,
+  `README.md`, `CLAUDE.md`.
+
 ## v0.3.0 · 19 dicembre 2026 · Microfono e cuffie, e gli aggiornamenti che arrivano da soli
 
 - **Microfono e cuffie** (il punto 1 del piano, richiesta di Emmanuel del 19 dicembre 2026): un riquadro nuovo a destra.
