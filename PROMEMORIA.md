@@ -26,8 +26,7 @@ Il piano aggiornato è in [docs/PIANO.md](docs/PIANO.md). Fatti: microfono e cuf
   di nuovo «Separa voce e musica» o «Scrivi le battute», chiedendo prima.
 - **La posta** (19 dicembre 2026): niente Gmail «Posta di Spillis», perché Emmanuel non può farne altri. Le email
   partono dal dominio (`spillis@garadron.it`), con Brevo (gratis) e Cloudflare Email Routing (gratis): vedi
-  [docs/PIANO.md](docs/PIANO.md). Si prepara al punto 4 (le stanze online).
-
+  [docs/PIANO.md](docs/PIANO.md). Si prepara al punto 3 (le stanze online).
 - Il diritto d'autore (spiegato a Emmanuel il 19 dicembre 2026): una cover a cappella resta un'opera di chi ha scritto
   la canzone (melodia e testo), anche cantata male. Instagram ha la licenza per la musica nei Reel; su YouTube le
   cover di solito non vengono tolte, ma i soldi della pubblicità vanno a chi ha i diritti. Lo stesso vale per i video
