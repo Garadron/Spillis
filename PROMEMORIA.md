@@ -3,14 +3,14 @@
 ## Prossimi passi (in ordine)
 
 Il piano aggiornato è in [docs/PIANO.md](docs/PIANO.md). Fatti: microfono e cuffie (v0.3.0), voce e musica separate
-(v0.4.0), le battute scritte (v0.5.0).
+(v0.4.0), le battute scritte (v0.5.0), tagliare le riprese (v0.6.0).
 
 1. **Emmanuel prova la bozza** (dal 19 dicembre 2026): sceglie il microfono e le cuffie, fa la prova dei 3 secondi,
    carica un video dal PC o da YouTube, tocca «Separa voce e musica» e «Scrivi le battute», registra qualche battuta
    con «REC battuta» e due o tre voci con le cuffie, esporta. Quello che non è comodo si corregge subito. Gli
    aggiornamenti arrivano da soli, anche con Spillis aperto.
-2. **Più comodo**: tagliare una ripresa, sentire la propria voce in cuffia mentre si registra, il volume e il pan per
-   ogni traccia, il riverbero leggero per l'a cappella.
+2. **Più comodo**: ~~tagliare una ripresa~~ (fatto nella v0.6.0), sentire la propria voce in cuffia mentre si
+   registra, il volume e il pan per ogni traccia, il riverbero leggero per l'a cappella.
 3. **Le stanze con gli amici**: link, codice o password. Ognuno registra la sua parte dal suo computer o telefono, a
    turno, e la ripresa arriva nella timeline di tutti. Cantare tutti insieme nello stesso istante su internet non si
    può fare bene (il ritardo della rete), quindi si registra a turno sulla stessa base. Serve un server online

@@ -5,6 +5,8 @@
 - **Nuovo**: trascinando il bordo sinistro o destro di una ripresa si taglia l'inizio o la fine, senza toccare il
   resto. La voce resta al suo tempo, e la parte tagliata resta nel file: trascinando indietro, o con Annulla, torna
   tutta.
+- Il **tutorial**: il passo «Ascolta» diventa «Ascolta e sistema» (v0.6.0) e spiega anche il taglio; chi l'aveva già
+  visto trova «1 novità» sul tasto.
 - La **prova automatica** controlla il taglio (destro, sinistro, il limite della registrazione, il salvataggio e
   Annulla). 91 controlli, tutti a posto.
 - File: `spillis/static/app.js`, `spillis/static/style.css`, `spillis/server.py` (il numero della versione),
