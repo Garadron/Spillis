@@ -33,7 +33,7 @@ PROJECTS = os.path.join(DATA, 'progetti')
 EXPORTS = os.path.join(DATA, 'esportati')
 STATE = os.path.join(DATA, 'spillis.json')
 PORT = int(os.environ.get('SPILLIS_PORTA') or 8740)
-VERSION = '0.6.0'
+VERSION = '0.7.0'
 NO_WINDOW = 0x08000000 if os.name == 'nt' else 0
 SAFE = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 
@@ -134,6 +134,45 @@ def tool(name):
     return cand if os.path.exists(cand) else name
 
 
+def console_python():
+    """This server's own Python, the one with a console (pythonw.exe has none to give its output back)."""
+    exe = sys.executable
+    if os.path.basename(exe).lower() == 'pythonw.exe':
+        alt = os.path.join(os.path.dirname(exe), 'python.exe')
+        if os.path.exists(alt):
+            return alt
+    return exe
+
+
+def ytdlp():
+    """yt-dlp from this same Python when it has it (pip keeps that one up to date), else the program on the PATH.
+    The PATH can lead to an older copy (one among the user's own packages, for example), two versions behind."""
+    import importlib.util
+    if importlib.util.find_spec('yt_dlp'):
+        return [console_python(), '-I', '-m', 'yt_dlp']
+    return [tool('yt-dlp')]
+
+
+def js_runtime():
+    """YouTube checks downloaders with JavaScript: yt-dlp uses deno by itself; without it, node does the job."""
+    if shutil.which('deno'):
+        return []
+    node = shutil.which('node')
+    return ['--js-runtimes', 'node:' + node] if node else []
+
+
+def log(text):
+    """A few lines on the PC (dati/registro.txt) with what went wrong, in the tools' own words."""
+    path = os.path.join(DATA, 'registro.txt')
+    try:
+        if os.path.exists(path) and os.path.getsize(path) > 200_000:
+            os.replace(path, path + '.vecchio')
+        with open(path, 'a', encoding='utf-8') as f:
+            f.write(time.strftime('%Y-%m-%d %H:%M:%S ') + text.strip() + '\n')
+    except OSError:
+        pass
+
+
 JSON_LOCK = threading.RLock()  # two saves at once must not trip over each other (Windows locks open files)
 
 
@@ -197,23 +236,98 @@ def list_projects():
     return out
 
 
+YTDLP_UPDATE_EVERY = 6 * 3600  # seconds between two updates of yt-dlp made because a download failed
+
+
+def update_ytdlp():
+    """YouTube changes often, and an old yt-dlp gets «HTTP Error 403: Forbidden»: update it, at most every few hours."""
+    with JSON_LOCK:
+        if time.time() - read_json(STATE, {}).get('ytdlp_aggiornato', 0) < YTDLP_UPDATE_EVERY:
+            return False
+        update_state(ytdlp_aggiornato=time.time())
+    cmd = ytdlp()
+    cmd = cmd[:2] + ['-m', 'pip', 'install', '-U', '-q', '--disable-pip-version-check', 'yt-dlp[default]'] \
+        if cmd[-1] == 'yt_dlp' else cmd + ['-U']
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                           creationflags=NO_WINDOW, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        log(f'aggiornamento di yt-dlp non riuscito: {e}')
+        return False
+    log('aggiornamento di yt-dlp: ' + ('fatto' if r.returncode == 0 else 'non riuscito: ' + (r.stderr or r.stdout)[-500:]))
+    return r.returncode == 0
+
+
+def why_youtube(err):
+    """What yt-dlp said, in simple words; None when there are none better than «non sono riuscito»."""
+    low = err.lower()
+    if 'private video' in low:
+        return 'Questo video è privato: Spillis può scaricare solo i video pubblici.'
+    if 'confirm your age' in low or 'age-restricted' in low or 'inappropriate for some users' in low:
+        return ('Per questo video YouTube vuole che si entri con un account (il limite di età): Spillis non può '
+                'scaricarlo. Scaricalo in un altro modo e caricalo con «Scegli un video dal PC».')
+    if 'not a bot' in low:
+        return 'YouTube adesso chiede di dimostrare di non essere un robot: riprova tra qualche minuto.'
+    if 'members-only' in low or 'join this channel' in low:
+        return 'Questo video è solo per gli abbonati del canale: Spillis non può scaricarlo.'
+    if 'live event' in low or 'premieres in' in low or 'is live' in low:
+        return 'Questo video non è ancora finito (è una diretta o una prima): riprova quando è finito.'
+    if 'video unavailable' in low or 'not available in your country' in low or 'has been removed' in low:
+        return 'Questo video non è disponibile: forse è stato tolto, o in Italia non si vede.'
+    if 'unsupported url' in low or 'is not a valid url' in low:
+        return 'Questo link non porta a un video che Spillis sa scaricare.'
+    if 'getaddrinfo' in low or 'timed out' in low or 'connection' in low or 'network is unreachable' in low:
+        return 'Non riesco a raggiungere YouTube: controlla la connessione a internet e riprova.'
+    if '403' in low:
+        return 'YouTube ha rifiutato lo scaricamento (errore 403).'
+    return None
+
+
+def fixed_by_update(err):
+    """The errors a newer yt-dlp usually fixes: YouTube changed something on its side."""
+    low = err.lower()
+    return any(x in low for x in ('403', 'http error 400', 'nsig', 'signature', 'unable to extract',
+                                  'requested format is not available', 'only images are available'))
+
+
 def youtube(pid, url):
+    """The video of a link, as video.mp4 in the project. If YouTube refuses, yt-dlp is updated and tried again."""
     if not re.match(r'^https?://', url or ''):
         raise ValueError('Il link deve cominciare con https://')
     d = project_dir(pid)
-    for old in os.listdir(d):
-        if old.startswith('video.'):
-            os.remove(os.path.join(d, old))
-    cmd = [tool('yt-dlp'), '--no-playlist', '--no-progress', '--ffmpeg-location', os.path.dirname(tool('ffmpeg')),
-           '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b', '--merge-output-format', 'mp4',
-           '-o', os.path.join(d, 'video.%(ext)s'), '--print', 'after_move:title', url]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace',
-                       creationflags=NO_WINDOW, timeout=1800)
-    files = [f for f in os.listdir(d) if f.startswith('video.') and not f.endswith(('.part', '.ytdl'))]
-    if r.returncode != 0 or not files:
-        last = (r.stderr or r.stdout or '').strip().splitlines()[-1:] or ['errore sconosciuto']
-        raise RuntimeError('Non sono riuscito a scaricare il video: ' + last[0][:200])
-    return files[0], (r.stdout.strip().splitlines() or ['Video da YouTube'])[-1]
+
+    def attempt():
+        for old in os.listdir(d):
+            if old.startswith('video.'):
+                os.remove(os.path.join(d, old))
+        cmd = ytdlp() + js_runtime() + [
+            '--no-playlist', '--no-progress', '--ffmpeg-location', os.path.dirname(tool('ffmpeg')),
+            '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b', '--merge-output-format', 'mp4',
+            '-o', os.path.join(d, 'video.%(ext)s'), '--print', 'after_move:title', url]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace',
+                           creationflags=NO_WINDOW, timeout=1800)
+        files = [f for f in os.listdir(d) if f.startswith('video.') and not f.endswith(('.part', '.ytdl'))]
+        err = '' if r.returncode == 0 and files else \
+            ([x for x in (r.stderr or r.stdout or '').strip().splitlines() if 'ERROR' in x] or
+             (r.stderr or r.stdout or 'errore sconosciuto').strip().splitlines()[-1:] or ['errore sconosciuto'])[-1]
+        return r, files, err
+
+    r, files, err = attempt()
+    updated = False
+    if err:
+        log(f'YouTube, {url}: {err}')
+        if fixed_by_update(err) and update_ytdlp():
+            updated = True
+            r, files, err = attempt()
+            if err:
+                log(f'YouTube, di nuovo dopo l\'aggiornamento: {err}')
+    if err:
+        msg = why_youtube(err) or 'Non sono riuscito a scaricare il video.'
+        if updated:
+            msg += ' Ho già aggiornato lo scaricatore e riprovato: riprova più tardi, oppure scarica il video in un ' \
+                   'altro modo e caricalo con «Scegli un video dal PC».'
+        raise RuntimeError(msg)
+    return files[0], (r.stdout.strip().splitlines() or ['Video da YouTube'])[-1], updated
 
 
 def has_audio(path):
@@ -477,8 +591,8 @@ class Handler(BaseHTTPRequestHandler):
                 url = json.loads(self.body().decode('utf-8')).get('url', '')
                 if re.match(r'^https?://', url or ''):
                     LAVORI.dimentica(q['id'])
-                f, title = youtube(q['id'], url)
-                return self.send_json({'ok': True, 'file': f, 'titolo': title})
+                f, title, updated = youtube(q['id'], url)
+                return self.send_json({'ok': True, 'file': f, 'titolo': title, 'aggiornato': updated})
             if u.path == '/api/esporta':
                 out = export(q['id'], self.body(), q.get('volume', '1'))
                 return self.send_json({'ok': True, 'file': os.path.basename(out)})

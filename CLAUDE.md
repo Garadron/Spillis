@@ -20,11 +20,21 @@ data, è in [docs/IDEA.md](docs/IDEA.md). Si parla e si scrive in italiano sempl
 - `spillis/server.py`: il server sul PC (solo `127.0.0.1:8740`, Python senza librerie in più). Tiene i progetti in
   `dati/progetti/<id>/` (il video, le riprese in `riprese/*.wav`, `progetto.json`), scarica i link di YouTube con
   `yt-dlp` ed esporta il video finito con `ffmpeg` in `dati/esportati/`. `dati/` non va su GitHub.
+- YouTube: yt-dlp si chiama dallo stesso Python del server (`python -I -m yt_dlp`: il `yt-dlp` del PATH può essere una
+  copia vecchia), con Deno per i controlli JavaScript di YouTube (Node.js se Deno manca). Se un download fallisce per
+  un errore che una versione nuova sistema (403, nsig…), il server aggiorna `yt-dlp[default]` con pip (al massimo ogni
+  6 ore, `ytdlp_aggiornato` in `dati/spillis.json`) e riprova una volta. I messaggi per la persona sono in italiano
+  (`why_youtube`); il dettaglio tecnico va in `dati/registro.txt`.
 - `spillis/static/`: la pagina (`index.html`, `style.css`, `app.js`). L'audio è Web Audio: le riprese si registrano
   con un AudioWorklet, si mettono in fila con il loro tempo, e una ripresa nuova copre quella sotto senza cancellarla
   (Annulla la riporta).
 - Microfono e cuffie: la scelta sta in `dati/spillis.json` (`microfono`, `uscita`: `{id, nome}`, oppure niente per
   quello di Windows); se l'id cambia, si ritrova dal nome. Le cuffie passano da `AudioContext.setSinkId`.
+- «Trova il microfono giusto» (`trovaMicrofono` in `app.js`): apre tutti gli ingressi insieme con la loro barra; si
+  apre da solo quando il microfono è occupato (`NotReadableError`, «Device in use»: un altro programma tiene
+  quell'ingresso, come «System (RØDECaster)» sul PC di Emmanuel). Riconosce la voce confrontando il picco di ogni
+  ingresso in 2 secondi di silenzio e in 3 di voce (almeno 12 dB di salto), non il livello: una scheda di acquisizione
+  con un gioco acceso suona sempre.
 - Gli aggiornamenti: il server guarda i suoi `.py`; quando cambiano (e si compilano), ne parte uno nuovo che chiede al
   vecchio `POST /api/lascia` e prende il suo posto quando non c'è niente da scrivere. La pagina confronta la `firma` di
   `/api/ping` e si ricarica da sola se non si sta facendo niente, altrimenti mostra «Riavvia adesso».

@@ -64,6 +64,16 @@ def main():
                         '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', path], check=True)
     obs = os.path.join(data, 'obs')  # a stand-in for OBS's log folder: the test says when the «live» is on
     os.makedirs(obs)
+    # YouTube's refusals in simple words, and the ones a newer yt-dlp fixes (the server's own code, no network)
+    os.environ['SPILLIS_DATI'] = data
+    sys.path.insert(0, os.path.join(ROOT, 'spillis'))
+    import server as srvmod
+    e403 = 'ERROR: [youtube] abc: unable to download video data: HTTP Error 403: Forbidden'
+    check('403' in (srvmod.why_youtube(e403) or '') and srvmod.fixed_by_update(e403),
+          'l\'errore 403 di YouTube si spiega in italiano, e Spillis aggiorna lo scaricatore e riprova')
+    check('privato' in (srvmod.why_youtube('ERROR: [youtube] abc: Private video. Sign in if you\'ve been granted access')
+                        or '') and not srvmod.fixed_by_update('ERROR: Private video'),
+          'un video privato si spiega, e non si aggiorna niente per niente')
     env = dict(os.environ, SPILLIS_DATI=data, SPILLIS_PORTA=str(PORT), SPILLIS_IA_FINTA='1', SPILLIS_IA_ATTESA='0.5',
                SPILLIS_OBS_LOG=obs)
     srv = subprocess.Popen([sys.executable, '-I', os.path.join(ROOT, 'spillis', 'server.py'), '--no-window'], env=env)
@@ -146,6 +156,72 @@ def main():
             check(aspetta(pg, f"!!S.micStream && S.micNome === {name} && S.micId !== '' && "
                               f"document.getElementById('mic-scelta').selectedOptions[0].textContent === {name}"),
                   'dopo aver riaperto, il microfono scelto è ancora quello')
+            # a busy microphone: Spillis says which one, and opens «Trova il microfono giusto» with all of them
+            pg.evaluate('''() => {
+              const orig = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+              const elenco = navigator.mediaDevices.enumerateDevices.bind(navigator.mediaDevices);
+              window.__occupati = []; window.__finto = null; window.__fisso = false;
+              // one more input that always sounds the same, like a capture card with a game on
+              navigator.mediaDevices.enumerateDevices = async () => {
+                const l = await elenco();
+                return window.__fisso ? [...l, { deviceId: 'fisso', kind: 'audioinput', label: 'Ingresso sempre uguale', groupId: 'f' }] : l;
+              };
+              navigator.mediaDevices.getUserMedia = async (c) => {
+                const id = (c && c.audio && c.audio.deviceId && c.audio.deviceId.exact) || 'default';
+                if (window.__occupati.includes(id)) throw new DOMException('Device in use', 'NotReadableError');
+                if (id === window.__finto || id === 'fisso') { // the «voice»: silent first, then it speaks
+                  const o = S.ctx.createOscillator(), g = S.ctx.createGain(), d = S.ctx.createMediaStreamDestination();
+                  g.gain.value = id === 'fisso' ? 0.5 : 0; o.connect(g).connect(d); o.start();
+                  if (id !== 'fisso') window.__voce = g;
+                  return d.stream;
+                }
+                return orig(c);
+              };
+            }''')
+            pg.evaluate('''(id) => { window.__scelto = id; window.__occupati = [id, 'default']; window.__fisso = true;
+                           window.__finto = [...document.querySelectorAll('#mic-scelta option')].map((o) => o.value)
+                             .find((v) => v && v !== id);
+                           chiudiMicrofono(); S.micFallito = null; apriMicrofono().catch(erroreMicrofono); }''',
+                        pg.evaluate('S.micId'))
+            check(aspetta(pg, "document.getElementById('finestra').textContent.includes('adesso è occupato') && "
+                              "document.querySelectorAll('#trova .tr-riga').length >= 2", 6000),
+                  'se il microfono è occupato Spillis lo dice, e apre «Trova il microfono giusto» con tutti i microfoni')
+            check(aspetta(pg, "[...document.querySelectorAll('#trova .tr-riga')].some((r) => r.dataset.id === window.__scelto "
+                              "&& r.classList.contains('spento') && r.textContent.includes('occupato'))", 6000),
+                  'quello occupato lo dice')
+            check(aspetta(pg, "[...document.querySelectorAll('#trova .tr-riga:not(.spento) .livello div')]"
+                              ".some((b) => parseFloat(b.style.width) > 1)", 6000), 'le barre degli altri si muovono')
+            check(aspetta(pg, "document.getElementById('tr-fase').textContent.includes('silenzio')", 6000) and
+                  not pg.evaluate("!!document.querySelector('#trova .tr-riga.sembra')"),
+                  'prima Spillis chiede un attimo di silenzio')
+            check(aspetta(pg, "document.getElementById('tr-fase').textContent.includes('parla')", 6000),
+                  'poi chiede di parlare')
+            pg.evaluate('window.__voce.gain.value = 1')
+            check(aspetta(pg, "document.getElementById('tr-fase').textContent.startsWith('Trovato') && "
+                              "document.querySelector('#trova .tr-riga.sembra').dataset.id === window.__finto", 8000),
+                  'e riconosce l\'ingresso dove la voce sale, non quello che suona sempre uguale')
+            check(pg.evaluate("(() => { const r = document.querySelector('#trova .tr-riga[data-id=\"fisso\"]'); "
+                              "return !!r && !r.classList.contains('sembra') && parseFloat(r.querySelector('.livello div').style.width) > 1; })()"),
+                  'l\'ingresso sempre uguale si vede muovere, ma non viene scelto')
+            for tema in ('giorno', 'notte'):
+                pg.evaluate(f"tema('{tema}')")
+                pg.wait_for_timeout(250)
+                pg.locator('#finestra').screenshot(path=os.path.join(SHOTS, f'trova-{tema}.png'))
+            altro = pg.evaluate("document.querySelector('#trova .tr-riga.sembra').dataset.id")
+            pg.evaluate('window.__finto = null; window.__voce.gain.value = 0')
+            pg.click('#trova .tr-riga.sembra button')
+            check(aspetta(pg, f"!!S.micStream && S.micId === {json.dumps(altro)}", 6000) and pg.is_hidden('#velo') and
+                  pg.evaluate('S.trova === null'), '«Usa questo» passa a quel microfono, e gli altri si spengono')
+            st = json.load(open(os.path.join(data, 'spillis.json'), encoding='utf-8'))
+            check((st.get('microfono') or {}).get('id') == altro, 'e Spillis se lo ricorda')
+            pg.evaluate('window.__occupati = []; window.__fisso = false')
+            pg.evaluate("avviso('Prova di un errore', 'errore')")
+            check(pg.is_visible('#avviso .chiudi'), 'ogni messaggio ha il tasto per chiuderlo')
+            pg.click('#avviso .chiudi')
+            check(pg.is_hidden('#avviso'), 'il tasto chiude il messaggio')
+            pg.evaluate("avviso('Prova di un errore', 'errore', 500)")
+            pg.wait_for_timeout(900)
+            check(pg.is_hidden('#avviso'), 'un messaggio di errore se ne va da solo')
             outs = pg.evaluate("[...document.querySelectorAll('#uscita-scelta option')].map(o => o.value)")
             check(pg.is_visible('#uscita-scelta') and len(outs) >= 1, f'il menu delle cuffie c\'è ({len(outs)} voci)')
             if len(outs) >= 2:
@@ -268,6 +344,39 @@ def main():
             pg.keyboard.press('ArrowLeft')
             check(dopo == 'b2' and pg.evaluate('S.battuta') == 'b1', 'con le frecce si passa alla battuta dopo e a quella prima')
             pg.evaluate('scegliBattuta(null)')
+
+            # the yellow line follows the pointer: on the ruler, by the line itself, on an empty spot of a track;
+            # while playing, playback goes on from where it is let go
+            def tira(x0, x1, y):
+                pg.mouse.move(x0, y)
+                pg.mouse.down()
+                pg.mouse.move((x0 + x1) / 2, y, steps=3)
+                pg.mouse.move(x1, y, steps=3)
+                pg.mouse.up()
+            left, z = pg.evaluate("[document.getElementById('contenuto').getBoundingClientRect().left, zoom()]")
+            bb = pg.locator('#righello').bounding_box()
+            yr = bb['y'] + bb['height'] / 2
+            pg.evaluate('vai(0)')
+            tira(left + 1.0 * z, left + 3.0 * z, yr)
+            check(abs(pg.evaluate('S.pos') - 3.0) < 0.1 and
+                  abs(pg.evaluate("document.getElementById('video').currentTime") - 3.0) < 0.2,
+                  'trascinando sul righello, la linea gialla e il video seguono il mouse')
+            bb = pg.locator('#corsie-orig .corsia').first.bounding_box()
+            yl, xl = bb['y'] + bb['height'] / 2, left + 3.0 * z + 1
+            presa = pg.evaluate(f"document.elementFromPoint({xl}, {yl}) === document.getElementById('testina')")
+            tira(xl, left + 1.5 * z, yl)
+            check(presa and abs(pg.evaluate('S.pos') - 1.5) < 0.1, 'si prende e si trascina anche la linea gialla stessa')
+            bb = pg.locator('#corsie-tracce .corsia').first.bounding_box()
+            tira(left + 2.0 * z, left + 2.5 * z, bb['y'] + bb['height'] / 2)
+            check(abs(pg.evaluate('S.pos') - 2.5) < 0.1, 'e in un punto vuoto di una traccia')
+            pg.evaluate('playPausa()')
+            pg.wait_for_timeout(300)
+            tira(left + 2.8 * z, left + 4.0 * z, yr)
+            pg.wait_for_timeout(300)
+            pos = pg.evaluate('posizione()')
+            check(pg.evaluate('S.playing') and 4.0 < pos < 4.8,
+                  f'mentre suona la trascini, e poi continua da lì ({pos:.2f} s)')
+            pg.evaluate('ferma(); vai(0)')
             pg.click('#b-metro')
             pg.uncheck('#conteggio')
             pg.click('#b-rec')

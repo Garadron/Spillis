@@ -5,9 +5,10 @@
 Il piano aggiornato è in [docs/PIANO.md](docs/PIANO.md). Fatti: microfono e cuffie (v0.3.0), voce e musica separate
 (v0.4.0), le battute scritte (v0.5.0), tagliare le riprese (v0.6.0).
 
-1. **Emmanuel prova la bozza** (dal 19 dicembre 2026): sceglie il microfono e le cuffie, fa la prova dei 3 secondi,
-   carica un video dal PC o da YouTube, tocca «Separa voce e musica» e «Scrivi le battute», registra qualche battuta
-   con «REC battuta» e due o tre voci con le cuffie, esporta. Quello che non è comodo si corregge subito. Gli
+1. **Emmanuel prova la bozza** (ha cominciato il 21 dicembre 2026: il microfono occupato, YouTube, i messaggi e la
+   linea gialla sono sistemati nella v0.7.0). Adesso: «Trova il microfono giusto» (un attimo di silenzio, poi parla,
+   poi «Usa questo»), la prova dei 3 secondi, «Separa voce e musica» e «Scrivi le battute» sul video di Goku, qualche
+   battuta con «REC battuta», due o tre voci con le cuffie, esporta. Quello che non è comodo si corregge subito. Gli
    aggiornamenti arrivano da soli, anche con Spillis aperto.
 2. **Più comodo**: ~~tagliare una ripresa~~ (fatto nella v0.6.0), sentire la propria voce in cuffia mentre si
    registra, il volume e il pan per ogni traccia, il riverbero leggero per l'a cappella.

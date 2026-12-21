@@ -1,7 +1,7 @@
 /* © 2026 Emmanuel Surace (Garadron). Uso gratuito non commerciale: vedi LICENSE e LICENZA.md. */
 'use strict';
 const $ = (id) => document.getElementById(id);
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 
 const S = {
   p: null,              // the project (saved on disk by the server)
@@ -39,16 +39,23 @@ async function api(method, url, body, isRaw) {
   return data;
 }
 let avvisoTimer = null;
-function avviso(html, tipo, durata) {
+// a message at the bottom: it goes away by itself (an error stays longer) and ✕ closes it at once; while the pointer
+// is on it, it waits. durata 0: it stays until closed, only for what must not be missed. fisso: no ✕ (the update)
+function avviso(html, tipo, durata, fisso) {
   const a = $('avviso');
-  a.innerHTML = html;
+  a.innerHTML = '<div class="avviso-testo">' + html + '</div>' +
+    (fisso ? '' : '<button class="b piccolo chiudi" title="Chiudi" aria-label="Chiudi il messaggio">✕</button>');
   a.className = 'avviso' + (tipo ? ' ' + tipo : '');
   a.hidden = false;
-  clearTimeout(avvisoTimer);
-  if (durata !== 0) avvisoTimer = setTimeout(() => { a.hidden = true; }, durata || 4000);
+  const tempo = durata === 0 ? 0 : (durata || (tipo === 'errore' ? 12000 : 4000));
+  const via = () => { clearTimeout(avvisoTimer); if (tempo) avvisoTimer = setTimeout(() => { a.hidden = true; }, tempo); };
+  if (!fisso) a.querySelector('.chiudi').onclick = () => { clearTimeout(avvisoTimer); a.hidden = true; };
+  a.onmouseenter = () => clearTimeout(avvisoTimer);
+  a.onmouseleave = via;
+  via();
 }
-function finestra(html) { $('finestra').innerHTML = html; $('velo').hidden = false; }
-function chiudiFinestra() { $('velo').hidden = true; }
+function finestra(html) { lasciaTrova(); $('finestra').innerHTML = html; $('velo').hidden = false; }
+function chiudiFinestra() { $('velo').hidden = true; lasciaTrova(); }
 function attesa(testo) { finestra('<div class="attesa"><div class="ruota"></div><div>' + esc(testo) + '</div></div>'); }
 function conferma(testo, si, no) {
   return new Promise((res) => {
@@ -264,6 +271,29 @@ function vai(t) {
   if (S.p.video) $('video').currentTime = Math.min(S.pos, $('video').duration || 0);
   if (was) suona(); else disegnaTestina();
 }
+// click or drag along the timeline (the ruler, the yellow line, an empty spot of a lane): the line follows the
+// pointer and the video shows that frame; if it was playing, it goes on from where you let go
+function scorri(e) {
+  if (e.button !== 0 || S.rec || S.inProva) return;
+  e.preventDefault();
+  const el = e.currentTarget, suonava = S.playing;
+  if (suonava) ferma();
+  let t = xToT(e), raf = 0;
+  const metti = () => {
+    raf = 0;
+    S.pos = Math.max(0, Math.min(durata(), t));
+    if (S.p.video) $('video').currentTime = Math.min(S.pos, $('video').duration || 0);
+    disegnaTestina();
+  };
+  metti();
+  try { el.setPointerCapture(e.pointerId); } catch (err) { /* the pointer is gone already */ }
+  el.onpointermove = (m) => { t = xToT(m); if (!raf) raf = requestAnimationFrame(metti); };
+  el.onpointerup = el.onpointercancel = () => {
+    el.onpointermove = el.onpointerup = el.onpointercancel = null;
+    if (raf) { cancelAnimationFrame(raf); metti(); }
+    if (suonava) suona();
+  };
+}
 function giro() {
   if (!S.playing) return;
   const t = posizione();
@@ -397,24 +427,33 @@ async function mostraPeriferiche() {
   }
   bloccaPeriferiche(!!(S.rec || S.inProva));
 }
+// one microphone; when it does not open, the error carries its name (to say which one is busy)
+async function apri(id, nome) {
+  try { return await navigator.mediaDevices.getUserMedia({ audio: id ? { ...VOCE, deviceId: { exact: id } } : VOCE }); }
+  catch (e) { try { e.nome = nome; } catch (x) { /* a frozen error: no name, then */ } throw e; }
+}
 async function apriMicrofono() {
   if (S.aprendo) return S.aprendo;
   S.aprendo = (async () => {
     const ctx = creaAudio();
     const { mic } = await periferiche().catch(() => ({ mic: [] }));
     const voluto = trova(mic, S.stato.microfono);
+    const def = mic.find((d) => d.deviceId === 'default');
+    const nomeDef = (def && pulito(def.label)) || 'Il microfono di Windows';
     let id = voluto ? voluto.deviceId : '';
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: id ? { ...VOCE, deviceId: { exact: id } } : VOCE });
+      stream = await apri(id, id ? pulito(voluto.label) || 'Il microfono scelto' : nomeDef);
       if (S.micFallito === id) S.micFallito = null;
     } catch (e) {
       if (!id || e.name === 'NotAllowedError' || e.name === 'SecurityError') throw e;
       S.micFallito = id; // the chosen one does not answer: Windows' own, for now
-      avviso('«' + esc(voluto.label ? pulito(voluto.label) : 'Il microfono scelto') + '» non risponde (forse lo usa un altro programma): per ora uso quello di Windows.', '', 8000);
+      avviso('«' + esc(e.nome) + '» non risponde (forse lo usa un altro programma): per ora uso quello di Windows. ' +
+        '<button class="b piccolo" onclick="trovaMicrofono()">Trova il microfono giusto</button>', '', 10000);
       id = '';
-      stream = await navigator.mediaDevices.getUserMedia({ audio: VOCE });
+      stream = await apri('', nomeDef);
     }
+    S.micOccupato = null;
     chiudiMicrofono();
     const track = stream.getAudioTracks()[0];
     S.micStream = stream; S.micId = id; S.micNome = pulito(track && track.label); S.micVoluto = true; S.micNegato = false;
@@ -445,7 +484,7 @@ function microfonoStaccato() {
   chiudiMicrofono();
   if (eraRec) {
     fineRegistrazione();
-    avviso('Il microfono si è staccato: ho fermato la registrazione e ho tenuto quello che c\'era.', 'errore', 0);
+    avviso('Il microfono si è staccato: ho fermato la registrazione e ho tenuto quello che c\'era.', 'errore', 15000);
   }
   mostraPeriferiche();
 }
@@ -457,6 +496,11 @@ async function microfono() {
 function erroreMicrofono(e) {
   erroreMicrofonoQuieto(e);
   const n = e && e.name;
+  if (n === 'NotReadableError' || n === 'AbortError') {
+    return trovaMicrofono('<b>«' + esc(e.nome || 'Il microfono') + '» adesso è occupato</b>: lo sta usando un altro programma, che non lo divide. ' +
+      'Di solito Windows lascia usare lo stesso microfono a più programmi insieme (Discord, OBS e Spillis): con questo ingresso adesso no. ' +
+      'Scegli qui sotto un altro ingresso della tua scheda audio.');
+  }
   let testo = 'Spillis ha bisogno del permesso per il microfono. In alto a sinistra, nella barra della finestra, tocca il lucchetto e scegli «Consenti» per il microfono, poi riprova.';
   if (n === 'NotFoundError' || n === 'OverconstrainedError') testo = 'Non trovo nessun microfono. Collegalo al PC e riprova: Spillis lo vede da solo.';
   else if (n === 'NotReadableError' || n === 'AbortError') testo = 'Il microfono è occupato da un altro programma che lo tiene tutto per sé. Chiudi quel programma, oppure scegli un altro microfono, poi riprova.';
@@ -465,6 +509,7 @@ function erroreMicrofono(e) {
 }
 function erroreMicrofonoQuieto(e) {
   S.micNegato = !!e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+  S.micOccupato = e && (e.name === 'NotReadableError' || e.name === 'AbortError') ? (e.nome || 'Il microfono') : null;
   $('b-mic-on').hidden = false;
   disegnaLivello(performance.now());
   console.warn('microfono', e);
@@ -513,12 +558,140 @@ function disegnaLivello(now) {
   let testo;
   if (!S.micStream) {
     testo = S.micNegato ? 'Il permesso per il microfono è negato: tocca il lucchetto in alto a sinistra e scegli «Consenti».'
-      : 'Il microfono è spento: tocca «Accendi il microfono». Il permesso si dà una volta sola.';
+      : S.micOccupato ? '«' + S.micOccupato + '» è occupato da un altro programma: tocca «Trova il microfono giusto».'
+        : 'Il microfono è spento: tocca «Accendi il microfono». Il permesso si dà una volta sola.';
   } else if (S.ctx.state !== 'running') testo = 'Tocca un punto qualsiasi della finestra per vedere il livello.';
   else if (troppo) testo = 'Troppo forte: allontanati un po\' dal microfono.';
   else testo = 'Parla: la barra si muove. In uso: ' + (S.micNome || 'il microfono di Windows') + '.';
   if ($('mic-stato').textContent !== testo) $('mic-stato').textContent = testo;
-  $('mic-stato').classList.toggle('attenzione', troppo || !!S.micNegato);
+  $('mic-stato').classList.toggle('attenzione', troppo || !!S.micNegato || (!S.micStream && !!S.micOccupato));
+}
+
+/* ---------------- the right microphone: all of them at once, each with its level ---------------- */
+// a sound card like the RØDECaster gives Windows many inputs (the faders, Chat, the main mix): speak, and the one that
+// moves is yours. The ones another program keeps for itself say so.
+async function trovaMicrofono(perche) {
+  if (S.rec || S.inProva) return;
+  const ctx = creaAudio();
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  let list = [];
+  try { list = (await periferiche()).mic; } catch (e) { /* none */ }
+  if (!list.some((d) => d.label)) { // no permission yet: ask once, then the names are there
+    try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((x) => x.stop()); }
+    catch (e) { if (e.name === 'NotAllowedError' || e.name === 'SecurityError') return erroreMicrofono(e); }
+    try { list = (await periferiche()).mic; } catch (e) { /* none */ }
+  }
+  list = list.filter((d) => d.deviceId && d.deviceId !== 'default')
+    .sort((a, b) => pulito(a.label).localeCompare(pulito(b.label), 'it', { numeric: true }));
+  finestra('<h2>Trova il microfono giusto</h2>' + (perche ? '<p>' + perche + '</p>' : '') +
+    '<p>Spillis ascolta tutti gli ingressi insieme: quando parli, la barra del tuo microfono si muove. Poi tocca «Usa questo», e Spillis se lo ricorda.</p>' +
+    '<div class="tr-fase"><span id="tr-fase" aria-live="polite">Apro gli ingressi…</span>' +
+    '<button class="b piccolo" id="tr-ancora" hidden>Riprova</button></div>' +
+    '<div class="trova" id="trova"></div>' +
+    '<div class="bottoni"><button class="b" id="tr-chiudi">Chiudi</button></div>');
+  $('tr-chiudi').onclick = chiudiFinestra;
+  $('tr-ancora').onclick = riconosciVoce;
+  if (!list.length) { $('trova').innerHTML = '<p class="nota">Non trovo nessun microfono: collegalo al PC e riprova.</p>'; return; }
+  const T = S.trova = { righe: [], raf: 0, buf: new Float32Array(1024) };
+  list.forEach((d) => {
+    const r = { id: d.deviceId, nome: pulito(d.label) || 'Microfono', livello: 0, max: -100 };
+    r.el = document.createElement('div');
+    r.el.className = 'tr-riga';
+    r.el.dataset.id = d.deviceId;
+    r.el.innerHTML = '<div class="tr-nome"><b></b><small>lo apro…</small></div><div class="livello"><div></div></div>' +
+      '<button class="b piccolo" disabled>Usa questo</button>';
+    r.el.querySelector('b').textContent = r.nome + (S.micStream && S.micId === r.id ? ' (quello di adesso)' : '');
+    r.stato = r.el.querySelector('small'); r.barra = r.el.querySelector('.livello div'); r.btn = r.el.querySelector('button');
+    r.btn.onclick = () => usaMicrofono(r.id, r.nome);
+    $('trova').appendChild(r.el);
+    T.righe.push(r);
+  });
+  await Promise.all(T.righe.map(async (r) => {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { ...VOCE, deviceId: { exact: r.id } } });
+      if (S.trova !== T) { s.getTracks().forEach((x) => x.stop()); return; } // closed meanwhile
+      r.stream = s; r.src = ctx.createMediaStreamSource(s); r.an = ctx.createAnalyser(); r.an.fftSize = 1024;
+      r.src.connect(r.an);
+      r.stato.textContent = 'funziona'; r.btn.disabled = false;
+    } catch (e) {
+      r.el.classList.add('spento');
+      r.stato.textContent = e.name === 'NotReadableError' || e.name === 'AbortError'
+        ? 'occupato: lo tiene un altro programma' : 'non risponde';
+    }
+  }));
+  if (S.trova !== T) return;
+  T.righe.filter((r) => !r.an).forEach((r) => $('trova').appendChild(r.el)); // the busy ones at the bottom
+  if (!T.raf) T.raf = requestAnimationFrame(giroTrova);
+  riconosciVoce();
+}
+// which input is your voice: the loudest moment of each one during a little silence, then while you speak. A steady
+// hum, a game on the capture card or music sound the same in both; the voice rises far above its silence.
+async function riconosciVoce() {
+  const T = S.trova;
+  if (!T || T.riconosco) return;
+  if (!T.righe.some((r) => r.an)) { $('tr-fase').textContent = 'Nessun ingresso si è aperto: chiudi il programma che li tiene, poi riprova.'; return; }
+  T.riconosco = true;
+  $('tr-ancora').hidden = true;
+  T.righe.forEach((r) => { r.el.classList.remove('sembra'); if (r.an) r.stato.textContent = 'funziona'; });
+  const misura = (ms) => new Promise((res) => {
+    T.righe.forEach((r) => { r.max = -100; });
+    setTimeout(() => res(new Map(T.righe.map((r) => [r, r.max]))), ms);
+  });
+  $('tr-fase').textContent = 'Un attimo di silenzio…';
+  const zitto = await misura(2000);
+  if (S.trova !== T) return;
+  $('tr-fase').textContent = 'Adesso parla o canta qualcosa…';
+  const voce = await misura(3000);
+  if (S.trova !== T) return;
+  T.riconosco = false;
+  let meglio = null, salto = 12;
+  T.righe.forEach((r) => {
+    if (!r.an || voce.get(r) < -45) return;
+    const d = voce.get(r) - Math.max(zitto.get(r), -70);
+    if (d > salto) { salto = d; meglio = r; }
+  });
+  $('tr-ancora').hidden = false;
+  if (!meglio) {
+    $('tr-fase').textContent = 'Non ho sentito la tua voce: tocca «Riprova», oppure guarda quale barra si muove mentre parli.';
+    return;
+  }
+  meglio.el.classList.add('sembra');
+  meglio.stato.textContent = 'è questo: qui la tua voce si sente';
+  $('tr-fase').textContent = 'Trovato: «' + meglio.nome + '». Tocca «Usa questo».';
+  $('trova').prepend(meglio.el); // first in the list, where it is seen at once
+  $('trova').scrollTop = 0;
+}
+function giroTrova() {
+  const T = S.trova;
+  if (!T) return;
+  T.righe.forEach((r) => {
+    if (!r.an) return;
+    r.an.getFloatTimeDomainData(T.buf);
+    let pk = 0;
+    for (let i = 0; i < T.buf.length; i++) { const v = Math.abs(T.buf[i]); if (v > pk) pk = v; }
+    r.livello = Math.max(pk, r.livello * 0.92);
+    r.max = Math.max(r.max, 20 * Math.log10(Math.max(1e-5, pk)));
+    const lv = 20 * Math.log10(Math.max(1e-5, r.livello));
+    r.barra.style.width = (Math.max(0, Math.min(1, (lv + 60) / 60)) * 100).toFixed(1) + '%';
+  });
+  T.raf = requestAnimationFrame(giroTrova);
+}
+function lasciaTrova() {
+  const T = S.trova;
+  if (!T) return;
+  S.trova = null;
+  cancelAnimationFrame(T.raf);
+  T.righe.forEach((r) => {
+    try { if (r.src) r.src.disconnect(); } catch (e) { /* off already */ }
+    if (r.stream) r.stream.getTracks().forEach((x) => x.stop());
+  });
+}
+async function usaMicrofono(id, nome) {
+  chiudiFinestra();
+  await salvaStato({ microfono: { id, nome } });
+  S.micVoluto = true; S.micFallito = null; S.mancante = null; S.micOccupato = null;
+  try { await apriMicrofono(); avviso('Microfono: ' + esc(S.micNome || nome) + '. Spillis se lo ricorda.'); }
+  catch (err) { erroreMicrofono(err); }
 }
 // the check: 3 seconds of voice, then you hear yourself through the chosen headphones
 async function prova() {
@@ -744,7 +917,11 @@ function disegna() {
     const lane = document.createElement('div');
     lane.className = 'corsia' + (t.id === S.p.scelta ? ' scelta' : '');
     lane.dataset.id = t.id;
-    lane.onpointerdown = (e) => { if (e.target === lane) { S.p.scelta = t.id; S.sel = null; vai(xToT(e)); disegna(); } };
+    lane.onpointerdown = (e) => {
+      if (e.target !== lane) return;
+      if (S.p.scelta !== t.id || S.sel) { S.p.scelta = t.id; S.sel = null; segnaScelta(); }
+      scorri(e);
+    };
     t.clip.forEach((c) => lane.appendChild(clipEl(t, c)));
     lanes.appendChild(lane);
   });
@@ -753,6 +930,11 @@ function disegna() {
   disegnaOnda();
   disegnaTestina();
   disegnaCopione(true);
+}
+// the chosen track and take, marked in place (redrawing everything would drop a drag that has just begun)
+function segnaScelta() {
+  document.querySelectorAll('#teste-tracce .testa, #corsie-tracce .corsia').forEach((x) => x.classList.toggle('scelta', x.dataset.id === S.p.scelta));
+  document.querySelectorAll('.clip.selezionata').forEach((x) => x.classList.toggle('selezionata', x.dataset.id === S.sel));
 }
 function clipEl(t, c) {
   const el = document.createElement('div');
@@ -906,7 +1088,7 @@ function disegnaOriginali() {
     const cv = document.createElement('canvas');
     cv.id = k ? 'onda-' + k : 'onda';
     lane.appendChild(cv);
-    lane.onpointerdown = (e) => vai(xToT(e));
+    lane.onpointerdown = scorri;
     lanes.appendChild(lane);
   });
 }
@@ -993,7 +1175,7 @@ async function videoDaFile(file) {
     S.p.trascrizione = null; S.p.battute = []; S.p.battute_da = null; S.battuta = null; aggiornaRec();
     if (!S.p.nome || S.p.nome === 'Progetto nuovo') { S.p.nome = file.name.replace(/\.[^.]+$/, ''); $('nome').value = S.p.nome; }
     chiudiFinestra(); caricaSeparazione(); caricaVideo(); salva(true); seguiIA();
-  } catch (e) { chiudiFinestra(); avviso('Non ho caricato il video: ' + esc(e.message), 'errore', 0); }
+  } catch (e) { chiudiFinestra(); avviso('Non ho caricato il video: ' + esc(e.message), 'errore', 15000); }
 }
 async function videoDaLink() {
   const url = $('link').value.trim();
@@ -1008,7 +1190,8 @@ async function videoDaLink() {
     if (!S.p.nome || S.p.nome === 'Progetto nuovo') { S.p.nome = r.titolo.slice(0, 80); $('nome').value = S.p.nome; }
     $('link').value = '';
     chiudiFinestra(); caricaSeparazione(); caricaVideo(); salva(true); seguiIA();
-  } catch (e) { chiudiFinestra(); avviso(esc(e.message), 'errore', 0); }
+    if (r.aggiornato) avviso('YouTube aveva cambiato qualcosa: ho aggiornato lo scaricatore, e il video è arrivato.', '', 8000);
+  } catch (e) { chiudiFinestra(); avviso(esc(e.message), 'errore', 15000); }
 }
 
 /* ---------------- the optional AI, on this PC: voice and music apart (Demucs), the lines (Whisper) ---------------- */
@@ -1034,7 +1217,7 @@ async function chiediIA(tipo) {
   let st;
   try { st = await api('GET', '/api/ia?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore'); }
   if (!st.pronta[tipo] && !lavoroDi(st) && !(await permessoIA(st, tipo))) return;
-  try { st = await api('POST', '/api/ia/' + tipo + '?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore', 0); }
+  try { st = await api('POST', '/api/ia/' + tipo + '?id=' + S.p.id); } catch (e) { return avviso(esc(e.message), 'errore', 15000); }
   mostraIA(st);
   seguiIA();
 }
@@ -1067,7 +1250,7 @@ function mostraIA(st) {
     const mio = x.tipo === 'installa' || x.progetto === S.p.id;
     if (x.stato === 'errore' && mio) {
       const cosa = x.tipo === 'battute' || x.parte === 'battute' ? 'scrivere le battute' : 'separare voce e musica';
-      avviso('Non sono riuscito a ' + cosa + ': ' + esc(x.errore || 'errore sconosciuto'), 'errore', 0);
+      avviso('Non sono riuscito a ' + cosa + ': ' + esc(x.errore || 'errore sconosciuto'), 'errore', 15000);
     }
     if (x.stato !== 'fatto' || x.progetto !== S.p.id) return;
     if (x.tipo === 'separa' && st.separazione) { S.p.separazione = st.separazione; caricaSeparazione(true); }
@@ -1207,7 +1390,7 @@ function disegnaBattute() {
   const list = S.p.battute || [], lane = $('corsia-battute');
   $('teste-battute').hidden = lane.hidden = !list.length;
   lane.innerHTML = '';
-  lane.onpointerdown = (e) => { if (e.target === lane) { scegliBattuta(null); vai(xToT(e)); } };
+  lane.onpointerdown = (e) => { if (e.target === lane) { scegliBattuta(null); scorri(e); } };
   list.forEach((b) => {
     const el = document.createElement('div');
     el.className = 'battuta' + (b.id === S.battuta ? ' scelta' : '');
@@ -1293,9 +1476,9 @@ async function esporta() {
     // with the voice and music apart they are already in the mix: the video's own sound stays out
     const r = await api('POST', '/api/esporta?id=' + S.p.id + '&volume=' + (S.stem ? 0 : (S.p.volume_originale ?? 1)), blob, true);
     chiudiFinestra();
-    avviso('Video pronto: «' + esc(r.file) + '». <button class="b piccolo" id="apri-esp">Apri la cartella</button>', '', 0);
+    avviso('Video pronto: «' + esc(r.file) + '». <button class="b piccolo" id="apri-esp">Apri la cartella</button>', '', 20000);
     $('apri-esp').onclick = () => { api('POST', '/api/apri?file=' + encodeURIComponent(r.file)); $('avviso').hidden = true; };
-  } catch (e) { chiudiFinestra(); avviso(esc(e.message), 'errore', 0); }
+  } catch (e) { chiudiFinestra(); avviso(esc(e.message), 'errore', 15000); }
 }
 
 /* ---------------- projects, share ---------------- */
@@ -1346,7 +1529,7 @@ async function controllaAggiornamento() {
   if (!AGG.avvisato && !occupato()) return ricarica();
   AGG.avvisato = true;
   if (!$('b-aggiorna')) { // shown again if another message took its place
-    avviso('C\'è un aggiornamento: riavvia per vedere le novità. Non si perde niente. <button class="b piccolo" id="b-aggiorna">Riavvia adesso</button>', '', 0);
+    avviso('C\'è un aggiornamento: riavvia per vedere le novità. Non si perde niente. <button class="b piccolo" id="b-aggiorna">Riavvia adesso</button>', '', 0, true);
     $('b-aggiorna').onclick = ricarica;
   }
 }
@@ -1372,13 +1555,13 @@ const PASSI = [
   { el: 'r-video', v: '0.1.0', t: 'Il video', d: 'Scegli un video dal PC oppure incolla un link di YouTube e tocca «Scarica». Il cursore regola quanto si sente l\'audio del video.' },
   { el: 'b-separa', v: '0.4.0', t: 'Voce e musica', d: 'Tocca qui e Spillis separa la voce del video dalla sua musica, con un\'IA che lavora sul tuo PC. Poi nella timeline trovi «Voci originali» e «Musica»: con M togli la voce e resta la base.' },
   { el: 'b-battute', v: '0.5.0', t: 'Le battute', d: 'Tocca qui e Spillis scrive le frasi del video con il loro tempo, con un\'IA che lavora sul tuo PC. Le leggi sotto il video come un copione. Tocca una battuta nella timeline: REC registra solo quella, con due secondi prima per prendere il tempo, e si ferma da solo quando la battuta finisce. Con le frecce ← → passi alla battuta dopo o a quella prima; con il doppio clic la correggi.' },
-  { el: 'r-mic', v: '0.3.0', t: 'Microfono e cuffie', d: 'Scegli dai menu il microfono e le cuffie: Spillis se li ricorda, anche quando li stacchi e li ricolleghi. Mentre parli la barra si muove; se diventa rossa sei troppo forte.' },
+  { el: 'r-mic', v: '0.7.0', t: 'Microfono e cuffie', d: 'Scegli dai menu il microfono e le cuffie: Spillis se li ricorda, anche quando li stacchi e li ricolleghi. Mentre parli la barra si muove; se diventa rossa sei troppo forte. Non sai quale scegliere, o il tuo è occupato? «Trova il microfono giusto» li accende tutti: parli, e vedi quale si muove.' },
   { el: 'b-prova', v: '0.3.0', t: 'La prova', d: 'Prima di registrare tocca qui: parli per 3 secondi e poi ti riascolti nelle cuffie. Spillis ti dice se ti sente bene.' },
   { el: 'r-metronomo', v: '0.1.0', t: 'Il metronomo', d: 'Più lento con −, più veloce con +. Acceso, batte il tempo mentre suoni e registri. «Batti il tempo»: toccalo 4 volte a ritmo.' },
   { el: 'teste-tracce', v: '0.1.0', t: 'Le tracce', d: 'Ogni voce ha la sua traccia: tocca il nome per sceglierla. M la fa tacere, S fa sentire solo lei, il cursore è il volume.' },
   { el: 'b-traccia', v: '0.1.0', t: 'Nuova traccia', d: 'Per l\'a cappella aggiungi una traccia per ogni voce: accordo, percussioni, cantato.' },
   { el: 'b-rec', v: '0.1.0', t: 'Registra', d: 'Registra sulla traccia scelta, dal punto dove sei. Con il conto senti 4 battiti prima di partire. Tocca di nuovo per fermare (o il tasto R).' },
-  { el: 'b-play', v: '0.6.0', t: 'Ascolta e sistema', d: 'Play e pausa (anche con la barra spaziatrice). Tocca il righello per spostarti. Trascina una ripresa per metterla a tempo; trascina il suo bordo sinistro o destro per tagliare il pezzo in più all\'inizio o alla fine.' },
+  { el: 'b-play', v: '0.7.0', t: 'Ascolta e sistema', d: 'Play e pausa (anche con la barra spaziatrice). Tocca o trascina la linea gialla, il righello del tempo o un punto vuoto della timeline per spostarti. Trascina una ripresa per metterla a tempo; trascina il suo bordo sinistro o destro per tagliare il pezzo in più all\'inizio o alla fine.' },
   { el: 'b-annulla', v: '0.1.0', t: 'Annulla', d: 'Hai sbagliato? «Annulla» (o Ctrl+Z) torna indietro. Le riprese restano salvate sul PC.' },
   { el: 'b-esporta', v: '0.1.0', t: 'Esporta il video', d: 'Mette insieme video e voci e ti apre la cartella con il file pronto per Instagram e i social.' },
   { el: 'b-storia', v: '0.2.0', t: 'Spillo Pio', d: 'Il gatto dell\'icona è Spillo Pio, il gatto di Emmanuel, con i suoi occhi. Tocca qui per la storia di Spillis.' },
@@ -1453,7 +1636,9 @@ function collega() {
   $('b-tap').onclick = batti;
   $('conteggio').onchange = (e) => { S.p.conteggio = e.target.checked; salva(); };
   $('nome').onchange = () => { ricorda(); S.p.nome = $('nome').value.trim() || 'Progetto nuovo'; salva(); };
-  $('righello').onpointerdown = (e) => vai(xToT(e));
+  $('righello').onpointerdown = scorri;
+  $('testina').onpointerdown = scorri;
+  $('b-trova').onclick = () => trovaMicrofono();
   $('b-separa').onclick = () => chiediIA('separa');
   $('b-battute').onclick = () => chiediIA('battute');
   $('b-sep-subito').onclick = () => iaComando('subito');

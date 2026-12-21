@@ -1,5 +1,49 @@
 # Registro delle versioni di Spillis
 
+## v0.7.0 · 21 dicembre 2026 · Il microfono giusto, YouTube senza 403, la linea gialla che si trascina
+
+Dalla prima prova di Emmanuel (21 dicembre 2026, con due screenshot).
+
+- **Il microfono «occupato»** (Emmanuel: «se io sono su Discord e voglio far vedere questa cosa in streaming [...] Non
+  si può fare usare il microfono lo stesso prendendo l'audio dalla periferica della scheda audio»).
+  - Il perché, trovato sul PC di Emmanuel: per Windows il microfono predefinito è «System (RØDECaster)», e proprio quel
+    ingresso (come «Main Multitrack») lo tiene un altro programma, che non lo divide. Gli altri ingressi del
+    RØDECaster (Fader 1–9, Chat) e quello della Elgato funzionano anche con Discord aperto. Il messaggio di prima
+    («occupato da un altro programma») non diceva quale, e non aiutava a sceglierne un altro.
+  - **«Trova il microfono giusto»**: un tasto nel riquadro del microfono; la finestra si apre anche da sola quando il
+    microfono è occupato, e dice quale. Accende tutti gli ingressi insieme, ognuno con la sua barra, in ordine di nome;
+    quelli occupati lo dicono e stanno in fondo.
+  - Poi chiede un attimo di silenzio e di parlare, e riconosce l'ingresso dove la voce sale: non quello più forte (la
+    scheda di acquisizione con un gioco acceso suona sempre, ma non è la voce). L'ingresso trovato va in cima; «Usa
+    questo» lo sceglie e Spillis se lo ricorda. «Riprova» rifà la prova.
+  - Sotto la barra del livello, quando l'ingresso scelto è occupato, c'è scritto quale e che cosa toccare.
+- **YouTube: l'errore 403** («HTTP Error 403: Forbidden»).
+  - Il perché: sul PC c'erano due copie di yt-dlp e Spillis usava quella vecchia; in più mancava il motore JavaScript
+    che YouTube adesso vuole per i suoi controlli. Ora Spillis usa yt-dlp dal suo stesso Python (aggiornato alla
+    versione del 12 dicembre 2026) con Deno; se Deno manca, usa Node.js.
+  - Se YouTube rifiuta di nuovo, Spillis aggiorna lo scaricatore da solo (al massimo ogni 6 ore) e riprova una volta.
+  - I messaggi sono in italiano semplice (video privato, limite di età, solo per abbonati, internet che manca…); il
+    dettaglio tecnico va sul PC in `dati/registro.txt`.
+- **I messaggi non restano più sullo schermo** (Emmanuel: «E rimane anche il messaggio di errore se succede
+  qualcosa»): ogni messaggio ha la ✕ per chiuderlo e se ne va da solo (gli errori dopo 12–15 secondi; mentre ci passi
+  sopra con il mouse aspetta). Restano finché non li chiudi solo quelli da non perdere: una ripresa non salvata, il
+  programma che non risponde, e l'aggiornamento con «Riavvia adesso».
+- **La linea gialla si trascina** (Emmanuel: «la lineetta gialla non si può trascinare lungo la timeline, ma va
+  cliccato solo sul posto ed è fastidioso. Neanche nella zona dove c'è il tempo»): si trascina sul righello del tempo,
+  prendendo la linea stessa (in cima ha una maniglia a triangolo) o in un punto vuoto di una corsia. Il video la segue;
+  se stava suonando, riparte da dove la lasci.
+- Il **tutorial**: «Microfono e cuffie» e «Ascolta e sistema» (v0.7.0) spiegano la finestra nuova e la linea che si
+  trascina; chi l'aveva già visto trova «2 novità» sul tasto.
+- **Provato davvero** sul PC di Emmanuel, con i microfoni veri: «System» e «Main Multitrack» occupati, gli altri 11
+  ingressi aperti insieme; senza nessuno che parla Spillis non indica niente (la prima idea indicava la Elgato, ed è
+  stata cambiata). YouTube: scaricato un video vero passando dal server di Spillis.
+- La **prova automatica**: il microfono occupato e la finestra che si apre da sola, l'ingresso occupato, quello che
+  suona sempre uguale e quello con la voce riconosciuto, «Usa questo» ricordato; i messaggi con la ✕ e che se ne vanno;
+  la linea gialla trascinata sul righello, da sola, in una traccia e mentre suona; i messaggi di YouTube. 109
+  controlli, tutti a posto. Screenshot di giorno e di notte guardati prima di consegnare.
+- File: `spillis/server.py`, `spillis/static/app.js`, `spillis/static/index.html`, `spillis/static/style.css`,
+  `tests/prova_spillis.py`, `PROMEMORIA.md`, `README.md`, `CLAUDE.md`.
+
 ## v0.6.0 · 20 dicembre 2026 · Le riprese si tagliano trascinando i bordi
 
 - **Nuovo**: trascinando il bordo sinistro o destro di una ripresa si taglia l'inizio o la fine, senza toccare il
