@@ -48,4 +48,6 @@ indirizzo del dominio, per esempio `spillis@garadron.it`, invece che dal Gmail �
    ripresa arriva nella timeline di tutti. La prima pubblicazione aspetta il sì di Emmanuel; il sottodominio si dice a
    Sito_Garadron in una riga.
 5. La vista per OBS e gli spettatori della live che entrano con il codice.
-6. Il collaudo della Regola Mondiale prima di farlo provare agli altri.
+6. Il collaudo della Regola Mondiale prima di farlo provare agli altri. Con lui nasce l'installer: ogni versione esce
+   insieme dappertutto e Spillis cerca da solo gli aggiornamenti (Regola Mondiale del 22 dicembre 2026; il modello è
+   Archivista).
